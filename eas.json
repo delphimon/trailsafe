@@ -44,7 +44,8 @@
     },
     "testflight": {
       "ios": {
-        "appleTeamId": "WF244Y4N2C"
+        "appleTeamId": "WF244Y4N2C",
+        "ascAppId": "6827873182"
       }
     }
   }
