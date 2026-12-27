@@ -8,7 +8,11 @@ Tested with a release build on an iPhone 18 Pro / iOS 27.2 simulator and a local
 - Server returns: bringing the app back to the front downloaded the update without a restart. The next start ran it with the server off.
 - Trip under way: no checks. The same launch without a trip did check.
 
-128 unit tests (also in UTC) and 31 browser tests pass. Not covered: a real EAS update, airplane mode on a phone, Android, and recovery from a crashing update.
+128 unit tests (also in UTC) and 31 browser tests pass. A real EAS update published to the `preview` channel then appeared on a physical iPhone running a directly installed preview build. Testers' `testflight` channel was not offered it.
+
+Not covered: Android and recovery from a crashing update. Opening in airplane mode was part of the phone steps but was not separately confirmed.
+
+To repeat the phone test, publish the update after building the app. An app built later counts as newer and ignores it.
 
 ## Simpler core flows — December 26, 2026
 
