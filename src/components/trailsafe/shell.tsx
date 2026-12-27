@@ -64,11 +64,12 @@ export function BottomBar() {
             accessibilityLabel={tab.label}
             accessibilityState={{ selected }}
             aria-selected={selected}
-            onPress={() =>
-              tab.path === "/emergency"
-                ? openHelp()
-                : navigate(() => router.navigate(tab.path))
-            }
+            onPress={() => {
+              if (tab.path === "/emergency") return openHelp();
+              // "/" already is Prepare; going there again would stack a copy.
+              if (tab.path === "/prepare" && path === "/") return;
+              navigate(() => router.navigate(tab.path));
+            }}
             style={({ pressed }) => ({
               flex: 1,
               minHeight: 56,

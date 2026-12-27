@@ -252,7 +252,10 @@ test("checklist, search, and articles work offline after launch", async ({
   await page.goto("/");
   await ready(page);
   await context.setOffline(true);
+  // The opening screen is Prepare, so its tab must not stack a second copy.
   await page.getByRole("tab", { name: "Prepare", exact: true }).click();
+  await expect(page).toHaveURL(/:\d+\/$/);
+  await expect(page.locator('[aria-label="Water"]')).toHaveCount(1);
   await page.getByRole("checkbox", { name: "Water", exact: true }).click();
   await expect(
     page.getByRole("checkbox", { name: "Water", exact: true }),
