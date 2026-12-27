@@ -1,4 +1,19 @@
-# Dependency update — October 17, 2026
+# Dependencies
+
+## Security updates — December 26, 2026
+
+Updated only vulnerable packages, in `package-lock.json`: cross-spawn 7.1.2, node-forge 1.4.6, ws 7.5.16/8.23.4, semver 6.3.2/7.8.6, terser 5.51.4, glob 13.0.7, @expo/config-plugins 58.0.15 with xcode 4.0.0 (which removes uuid 7) and typescript-eslint 8.77.0. `npm audit` falls from 24 findings (1 critical, 6 high) to 11 (0 critical, 4 high). This supersedes Dependabot PR #24.
+
+No native module changed, so EAS updates from this tree remain compatible with TestFlight build 0.5.2 (6). The iOS project generated before and after is the same apart from generated IDs.
+
+Do not run a bare `npm audit fix` here. It moves Expo to a later SDK 58 patch without React Native, leaving two Metro versions, and changes native modules while `runtimeVersion` still says 0.5.2.
+
+Remaining findings:
+
+- zod in `@expo/cli`, and minimatch in `@expo/fingerprint` and glob: build tools. They need a full SDK 58 patch refresh (`npx expo install --fix`), a new native build and a new app version.
+- css-what and domutils, through react-native-svg's optional CSS support: no compatible fix. Neither is in the exported app.
+
+## SDK 58 update — October 17, 2026
 
 TrailSafe uses the official Expo SDK 58 release (`expo` `~58.0.14`, `expo-router` `~58.0.23`), React `19.3.0`, and React Native `0.88.0` matching Expo's bundled version map.
 
