@@ -119,6 +119,8 @@ export default function About() {
           No cloud database or background location tracking. The Center for
           Adventure Leadership does not receive your location or trip
           information.
+          {isOtaEnabled &&
+            " When you’re online, the app checks Expo’s update service for a newer version."}
         </T>
         <T style={{ marginTop: 12 }}>
           Information is handed to other apps only when you copy, share, open

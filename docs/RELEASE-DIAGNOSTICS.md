@@ -30,7 +30,7 @@ Tracking: see GitHub issue #11.
 
 ## Current artifact configuration
 
-`eas.json` explicitly selects the diagnostic channel for development, preview, TestFlight and production profiles. `app.config.ts` embeds that selection in manifest extras and the manual OTA request channel. `scripts/install-iphone.sh` defaults local signed Release installs to preview; set `EXPO_PUBLIC_RELEASE_CHANNEL=production` for a local store-policy build. Production and web initialize no Bugsnag diagnostics, and About renders channel-appropriate privacy wording. Normal app launch does not check for OTA updates; manual update application is blocked while a trip is Current.
+`eas.json` explicitly selects the diagnostic channel for development, preview, TestFlight and production profiles. `app.config.ts` embeds that selection in manifest extras and the OTA request channel. `scripts/install-iphone.sh` defaults local signed Release installs to preview; set `EXPO_PUBLIC_RELEASE_CHANNEL=production` for a local store-policy build. Production and web initialize no Bugsnag diagnostics, and About renders channel-appropriate privacy wording. OTA updates are checked in the background from that same channel, never during a trip.
 
 Unit checks and JS exports pass. Actual production native-artifact network/crash behavior remains a separate distribution check; configuration alone is not evidence that a shipped artifact was inspected.
 

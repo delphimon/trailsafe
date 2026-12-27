@@ -1,5 +1,15 @@
 # Validation
 
+## Automatic updates — December 26, 2026
+
+Tested with a release build on an iPhone 18 Pro / iOS 27.2 simulator and a local stand-in for Expo's update server:
+
+- Server never answers, or no server: the app opened normally (screenshots at 4–5 seconds).
+- Server returns: bringing the app back to the front downloaded the update without a restart. The next start ran it with the server off.
+- Trip under way: no checks. The same launch without a trip did check.
+
+128 unit tests (also in UTC) and 31 browser tests pass. Not covered: a real EAS update, airplane mode on a phone, Android, and recovery from a crashing update.
+
 ## Simpler core flows — December 26, 2026
 
 - 124 unit tests, TypeScript and the all-platform export pass. ESLint reports no errors.

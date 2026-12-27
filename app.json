@@ -109,7 +109,7 @@
     },
     "updates": {
       "url": "https://u.expo.dev/0e9f0b72-eb3b-4be2-840d-2f1b632e2b6f",
-      "checkAutomatically": "NEVER",
+      "checkAutomatically": "ON_ERROR_RECOVERY",
       "fallbackToCacheTimeout": 0,
       "requestHeaders": {
         "expo-channel-name": "production"

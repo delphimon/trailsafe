@@ -1,5 +1,5 @@
 import type { ConfigContext, ExpoConfig } from "expo/config";
-/** Each distributed artifact selects its own diagnostics and manual-update channel. */
+/** Each distributed artifact selects its own diagnostics and update channel. */
 export default ({ config }: ConfigContext): ExpoConfig => {
   const channel = process.env.EXPO_PUBLIC_RELEASE_CHANNEL || "production";
   if (!["development", "preview", "testflight", "production"].includes(channel))
@@ -11,7 +11,6 @@ export default ({ config }: ConfigContext): ExpoConfig => {
     extra: { ...config.extra, releaseChannel: channel },
     updates: {
       ...config.updates,
-      checkAutomatically: "NEVER",
       requestHeaders: { "expo-channel-name": channel },
     },
   };

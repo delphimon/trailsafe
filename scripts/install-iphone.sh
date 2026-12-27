@@ -42,6 +42,11 @@ if [[ "$native_channel" != "$EXPO_PUBLIC_RELEASE_CHANNEL" ]]; then
   exit 1
 fi
 
+# pod install creates this file inside node_modules, so a clean npm install removes it.
+if [[ ! -f node_modules/expo-updates/ios/EXUpdates/BSPatch/bspatch.c ]]; then
+  (cd ios && LANG=en_US.UTF-8 pod install)
+fi
+
 build_dir="$PWD/builds/iphone"
 
 # Release embeds the JavaScript bundle and assets; Metro is not required.

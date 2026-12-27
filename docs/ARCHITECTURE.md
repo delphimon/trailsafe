@@ -14,7 +14,7 @@ Water guidance tells users to follow actual product instructions and use the bui
 
 There is no content governance subsystem. Review bundled content directly in the app before release. Ordinary source links and a payload hash support reader attribution and optional device indexing. Region definitions are simple bundled data. Android indexing respects dynamic shortcut capacity; failed indexing does not mark content current.
 
-Bugsnag is explicitly channel-gated. EAS profiles select development, preview, TestFlight or production. Production and web disable initialization. OTA updates are checked only on a user's explicit request; normal launch does not request an update. A new native artifact is required for native dependency changes.
+Bugsnag is explicitly channel-gated. EAS profiles select development, preview, TestFlight or production. Production and web disable initialization. `src/lib/auto-update.ts` checks for OTA updates in the background and never delays launch, restarts the app or runs during a trip; `ON_ERROR_RECOVERY` additionally lets native code fetch a fix after a startup crash. A new native artifact is required for native dependency changes.
 
 Help Text 911 directly opens an editable system composer for the caller location; a separate someone-elsewhere draft omits reporter GPS. Tests inject inert emergency handlers. Browser tests intercept phone/SMS browser APIs, including the one-tap handoff; they never send messages. Native smoke tests never tap transports. Build/export evidence is separate from physical-device acceptance.
 

@@ -20,6 +20,7 @@ TrailSafe is a fully offline hiking preparation and emergency-information compan
 - TrailSafe does not monitor trips, notify contacts or dispatch help automatically. Completing a trip updates local data only.
 - Water treatment is guidance only. Use the device's Clock timer; do not implement another app timer, notification alarm or countdown.
 - No content-governance registry, ownership/review schedule, expiry machinery or automated release-content approval gate. Review content in the app before releasing it. Ordinary citations and content indexing remain useful.
+- Updates download in the background when there is a network. Never make launch or any screen wait for one, never restart the app for one, and never check during a trip. No network is silent.
 - No accounts, advertising, behavioral analytics, backend or background location. Preserve all saved plans, profiles, preferences and checklist progress.
 - Builds other than production warn on Help that the 911 buttons are real.
 - Bugsnag is permitted in developer/internal/TestFlight builds, disabled in production store builds and on web. `eas.json` selects an explicit build channel; local signed installs default to preview. Verify the actual store artifact before distribution.
