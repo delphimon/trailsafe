@@ -17,21 +17,17 @@ import {
 import { router } from "expo-router";
 import {
   ArrowLeft,
-  House,
   Info,
   Check,
+  ChevronDown,
   ChevronRight,
+  ChevronUp,
   type LucideIcon,
 } from "./icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { useColorScheme } from "react-native";
-import {
-  LightColors,
-  DarkColors,
-  type ThemeColors,
-  fonts,
-} from "./theme";
+import { LightColors, DarkColors, type ThemeColors, fonts } from "./theme";
 
 export { LightColors, DarkColors, type ThemeColors, fonts };
 
@@ -241,14 +237,116 @@ export function Checkbox({
     </Pressable>
   );
 }
+export type CheckItemDetails = {
+  id: string;
+  name: string;
+  short: string;
+  counts?: string;
+  amount?: string;
+  mistake?: string;
+};
+/** A checklist line. The box ticks it; the words open what it is, how much to bring and a common mistake. */
+export function CheckItem({
+  item,
+  checked,
+  onToggle,
+}: {
+  item: CheckItemDetails;
+  checked: boolean;
+  onToggle: () => void;
+}) {
+  const { C, s } = useThemeStyles();
+  const [open, setOpen] = React.useState(false);
+  const details = (
+    [
+      ["What counts", item.counts],
+      ["How much", item.amount],
+      ["Common mistake", item.mistake],
+    ] as const
+  ).filter(([, text]) => text);
+  const words = (
+    <View style={{ flex: 1, gap: 2 }}>
+      <T style={{ fontFamily: fonts.bold, fontSize: 16 }}>{item.name}</T>
+      <T style={{ fontSize: 14, lineHeight: 20, color: C.muted }}>
+        {item.short}
+      </T>
+    </View>
+  );
+  const Chevron = open ? ChevronUp : ChevronDown;
+  return (
+    <View
+      style={[
+        { borderBottomWidth: 1, borderBottomColor: C.line },
+        checked && { backgroundColor: C.checkBg },
+      ]}
+    >
+      <View style={{ flexDirection: "row", alignItems: "flex-start" }}>
+        <Pressable
+          accessibilityRole="checkbox"
+          accessibilityLabel={item.name}
+          accessibilityState={{ checked }}
+          aria-checked={checked}
+          onPress={onToggle}
+          style={{ minWidth: 48, minHeight: 52, padding: 12, paddingLeft: 4 }}
+        >
+          <View
+            style={[
+              s.check,
+              checked && {
+                backgroundColor: C.btnPrimaryBg,
+                borderColor: C.btnPrimaryBg,
+              },
+            ]}
+          >
+            {checked && <Check size={16} color={C.btnPrimaryText} />}
+          </View>
+        </Pressable>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={
+            details.length ? `About ${item.name}. ${item.short}` : undefined
+          }
+          accessibilityState={details.length ? { expanded: open } : undefined}
+          aria-expanded={details.length ? open : undefined}
+          // Lines with nothing more to say simply tick.
+          onPress={details.length ? () => setOpen(!open) : onToggle}
+          style={{
+            flex: 1,
+            flexDirection: "row",
+            alignItems: "center",
+            gap: 8,
+            paddingVertical: 11,
+            minHeight: 52,
+          }}
+        >
+          {words}
+          {details.length > 0 && <Chevron size={20} color={C.chevron} />}
+        </Pressable>
+      </View>
+      {open && (
+        <View style={{ paddingLeft: 48, paddingRight: 4, paddingBottom: 14 }}>
+          {details.map(([label, text]) => (
+            <View key={label} style={{ marginBottom: 10 }}>
+              <T style={{ fontFamily: fonts.bold, fontSize: 13 }}>{label}</T>
+              <T>{text}</T>
+            </View>
+          ))}
+        </View>
+      )}
+    </View>
+  );
+}
 export function Chip({
   label,
   selected,
   onPress,
+  tight = false,
 }: {
   label: string;
   selected: boolean;
   onPress: () => void;
+  /** Narrower padding, for a row of choices that should fit one line. */
+  tight?: boolean;
 }) {
   const { C, s } = useThemeStyles();
   return (
@@ -259,6 +357,7 @@ export function Chip({
       onPress={onPress}
       style={[
         s.chip,
+        tight && { paddingHorizontal: 12 },
         selected && {
           backgroundColor: C.chipSelectedBg,
           borderColor: C.chipSelectedBg,
@@ -368,22 +467,9 @@ export function Screen({
             flexDirection: "row",
             alignItems: "center",
             gap: 8,
-            marginHorizontal: -8,
+            marginRight: -8,
           }}
         >
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Home"
-            onPress={() => navigate(() => router.navigate("/"))}
-            style={{
-              minWidth: 44,
-              minHeight: 44,
-              alignItems: "center",
-              justifyContent: "center",
-            }}
-          >
-            <House size={24} color={C.headerText} />
-          </Pressable>
           <T accessibilityRole="header" style={[s.headerTitle, { flex: 1 }]}>
             {title}
           </T>
@@ -416,137 +502,148 @@ export function Screen({
     </KeyboardAvoidingView>
   );
 }
-export const getStyles = (C: ThemeColors) => StyleSheet.create({
-  text: { fontFamily: fonts.body, fontSize: 15, lineHeight: 23, color: C.ink },
-  heading: {
-    fontFamily: fonts.display,
-    fontSize: 24,
-    lineHeight: 30,
-    color: C.heading,
-    marginBottom: 7,
-  },
-  kicker: {
-    fontFamily: fonts.display,
-    fontSize: 17,
-    lineHeight: 23,
-    color: C.kicker,
-    marginTop: 22,
-    marginBottom: 10,
-  },
-  note: { fontSize: 12.5, lineHeight: 19, color: C.muted },
-  card: {
-    backgroundColor: C.cardBg,
-    borderWidth: 1,
-    borderColor: C.line,
-    borderRadius: 10,
-    borderCurve: "continuous",
-    padding: 16,
-    marginBottom: 14,
-  },
-  callout: {
-    backgroundColor: C.amber,
-    borderWidth: 1,
-    borderColor: C.calloutBorder,
-    borderRadius: 10,
-    borderCurve: "continuous",
-    padding: 14,
-    marginBottom: 16,
-  },
-  critical: { backgroundColor: C.criticalBg, borderColor: C.criticalBorder },
-  calloutTitle: {
-    fontFamily: fonts.display,
-    fontSize: 20,
-    lineHeight: 26,
-    color: C.calloutTitle,
-    marginBottom: 4,
-  },
-  button: {
-    minHeight: 48,
-    borderWidth: 1,
-    borderColor: "transparent",
-    borderRadius: 10,
-    borderCurve: "continuous",
-    padding: 15,
-    backgroundColor: C.btnPrimaryBg,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 9,
-  },
-  row: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 12,
-    paddingVertical: 16,
-    borderBottomWidth: 1,
-    borderBottomColor: C.line,
-    minHeight: 64,
-  },
-  iconBox: {
-    width: 36,
-    height: 36,
-    borderRadius: 9,
-    borderCurve: "continuous",
-    backgroundColor: C.stone,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  checkRow: {
-    flexDirection: "row",
-    alignItems: "flex-start",
-    paddingVertical: 14,
-    paddingHorizontal: 4,
-    gap: 12,
-    borderBottomWidth: 1,
-    borderBottomColor: C.line,
-    minHeight: 52,
-  },
-  check: {
-    width: 23,
-    height: 23,
-    borderWidth: 1.5,
-    borderColor: C.checkBorder,
-    borderRadius: 5,
-    borderCurve: "continuous",
-    justifyContent: "center",
-    alignItems: "center",
-    marginTop: 1,
-  },
-  chip: {
-    minHeight: 44,
-    paddingVertical: 10,
-    paddingHorizontal: 16,
-    borderRadius: 24,
-    borderWidth: 1,
-    borderColor: C.line,
-    backgroundColor: C.cardBg,
-    justifyContent: "center",
-  },
-  input: {
-    fontFamily: fonts.body,
-    fontSize: 15,
-    color: C.ink,
-    padding: 13,
-    minHeight: 48,
-    borderWidth: 1.5,
-    borderColor: C.line,
-    borderRadius: 6,
-    borderCurve: "continuous",
-    backgroundColor: C.cardBg,
-  },
-  header: {
-    backgroundColor: C.headerBg,
-    paddingHorizontal: 20,
-    paddingBottom: 16,
-  },
-  headerTitle: {
-    fontFamily: fonts.display,
-    fontSize: 29,
-    lineHeight: 35,
-    color: C.headerText,
-  },
-  headerSub: { fontSize: 13, lineHeight: 20, color: C.headerSub, marginTop: 2 },
-  content: { padding: 20, paddingBottom: 32 },
-  flexRow: { flexDirection: "row", gap: 10 },
-  wrap: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
-});
+export const getStyles = (C: ThemeColors) =>
+  StyleSheet.create({
+    text: {
+      fontFamily: fonts.body,
+      fontSize: 15,
+      lineHeight: 23,
+      color: C.ink,
+    },
+    heading: {
+      fontFamily: fonts.display,
+      fontSize: 24,
+      lineHeight: 30,
+      color: C.heading,
+      marginBottom: 7,
+    },
+    kicker: {
+      fontFamily: fonts.display,
+      fontSize: 17,
+      lineHeight: 23,
+      color: C.kicker,
+      marginTop: 22,
+      marginBottom: 10,
+    },
+    note: { fontSize: 12.5, lineHeight: 19, color: C.muted },
+    card: {
+      backgroundColor: C.cardBg,
+      borderWidth: 1,
+      borderColor: C.line,
+      borderRadius: 10,
+      borderCurve: "continuous",
+      padding: 16,
+      marginBottom: 14,
+    },
+    callout: {
+      backgroundColor: C.amber,
+      borderWidth: 1,
+      borderColor: C.calloutBorder,
+      borderRadius: 10,
+      borderCurve: "continuous",
+      padding: 14,
+      marginBottom: 16,
+    },
+    critical: { backgroundColor: C.criticalBg, borderColor: C.criticalBorder },
+    calloutTitle: {
+      fontFamily: fonts.display,
+      fontSize: 20,
+      lineHeight: 26,
+      color: C.calloutTitle,
+      marginBottom: 4,
+    },
+    button: {
+      minHeight: 48,
+      borderWidth: 1,
+      borderColor: "transparent",
+      borderRadius: 10,
+      borderCurve: "continuous",
+      padding: 15,
+      backgroundColor: C.btnPrimaryBg,
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "center",
+      gap: 9,
+    },
+    row: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 12,
+      paddingVertical: 16,
+      borderBottomWidth: 1,
+      borderBottomColor: C.line,
+      minHeight: 64,
+    },
+    iconBox: {
+      width: 36,
+      height: 36,
+      borderRadius: 9,
+      borderCurve: "continuous",
+      backgroundColor: C.stone,
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    checkRow: {
+      flexDirection: "row",
+      alignItems: "flex-start",
+      paddingVertical: 14,
+      paddingHorizontal: 4,
+      gap: 12,
+      borderBottomWidth: 1,
+      borderBottomColor: C.line,
+      minHeight: 52,
+    },
+    check: {
+      width: 23,
+      height: 23,
+      borderWidth: 1.5,
+      borderColor: C.checkBorder,
+      borderRadius: 5,
+      borderCurve: "continuous",
+      justifyContent: "center",
+      alignItems: "center",
+      marginTop: 1,
+    },
+    chip: {
+      minHeight: 44,
+      paddingVertical: 10,
+      paddingHorizontal: 16,
+      borderRadius: 24,
+      borderWidth: 1,
+      borderColor: C.line,
+      backgroundColor: C.cardBg,
+      justifyContent: "center",
+    },
+    input: {
+      fontFamily: fonts.body,
+      fontSize: 15,
+      color: C.ink,
+      padding: 13,
+      minHeight: 48,
+      borderWidth: 1.5,
+      borderColor: C.line,
+      borderRadius: 6,
+      borderCurve: "continuous",
+      backgroundColor: C.cardBg,
+    },
+    header: {
+      backgroundColor: C.headerBg,
+      paddingHorizontal: 20,
+      paddingBottom: 16,
+    },
+    headerTitle: {
+      fontFamily: fonts.display,
+      fontSize: 29,
+      lineHeight: 35,
+      color: C.headerText,
+    },
+    headerSub: {
+      fontSize: 13,
+      lineHeight: 20,
+      color: C.headerSub,
+      marginTop: 2,
+    },
+    content: { padding: 20, paddingBottom: 32 },
+    flexRow: { flexDirection: "row", gap: 10 },
+    wrap: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+  });

@@ -1,4 +1,18 @@
-# TrailSafe implementation checkpoint — October 14, 2026
+# TrailSafe implementation notes
+
+## Simpler core flows — December 26, 2026
+
+These changes follow the [December 26 release review](RELEASE-REVIEW-2026-12-26.md) and replace the matching October items below.
+
+- The app opens on the packing checklist. The Home page and Home button are gone, and the tabs run Prepare, Plan, Help, Guide, Tools.
+- Checklist items explain what counts, how much to bring and a common mistake. The overnight list has nine items and the winter list eight. Earlier ticks are kept.
+- A plan needs three answers and one button. The message leads with what the contact should do and when. Only a plan changed after sending is called updated.
+- The check-in time follows the return time. A day hike planned for another day shows its leaving time so nobody sends a wrong one.
+- Help shows coordinates first. The 911 text fits one basic SMS and waits briefly for a first GPS fix. Help covers satellite texting and opens over unsaved edits.
+- Saved plans load without waiting for the notification system.
+- Tools asks before using location and answers "Now" after dark.
+
+## October 14, 2026 checkpoint
 
 The application review was implemented with the user's two overrides: remove the water timer entirely, and remove the content-governance capability. Content is reviewed directly in the app before release; citations remain available.
 

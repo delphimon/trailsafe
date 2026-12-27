@@ -15,6 +15,8 @@ async function setupLocation(
   page: Page,
   options: {
     denied?: boolean;
+    prompt?: boolean;
+    slow?: number;
     stale?: boolean;
     accuracy?: number;
     lat?: number;
@@ -43,7 +45,11 @@ async function setupLocation(
       configurable: true,
       value: {
         query: async () => ({
-          state: opts.denied ? "denied" : "granted",
+          state: opts.denied
+            ? "denied"
+            : opts.prompt && !window.locationWatches
+              ? "prompt"
+              : "granted",
           addEventListener() {},
           removeEventListener() {},
         }),
@@ -56,7 +62,7 @@ async function setupLocation(
           success(position),
         watchPosition: (success: (p: unknown) => void) => {
           window.locationWatches++;
-          setTimeout(() => success(position), 20);
+          setTimeout(() => success(position), opts.slow ?? 20);
           return 17;
         },
         clearWatch: () => {
@@ -93,6 +99,9 @@ async function ready(page: Page) {
     .toBe(true);
 }
 
+// Plans use the device time zone, so pin it for machines elsewhere.
+test.use({ timezoneId: "America/Los_Angeles" });
+
 test("browser preview blocks background telemetry requests while bundled fonts load", async ({
   page,
 }) => {
@@ -122,19 +131,30 @@ test("browser preview blocks background telemetry requests while bundled fonts l
   expect(sent).toBe(0);
 });
 
-test("home landing, automatic coordinates, format persistence, and watcher cleanup", async ({
+test("the app opens on the checklist and Help shows coordinates on its own", async ({
   page,
 }) => {
   await setupLocation(page);
   await page.goto("/");
   await ready(page);
+  await expect(
+    page.getByRole("heading", { name: "Prepare", exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("tab", { name: "Prepare", exact: true }),
+  ).toHaveAttribute("aria-selected", "true");
   await page.screenshot({ path: "test-results/screenshots/home.png" });
   expect(await page.evaluate(() => window.locationWatches)).toBe(0);
-  await page.getByRole("button", { name: "NEED HELP?", exact: true }).click();
+  await page.getByRole("tab", { name: "Help", exact: true }).click();
   await expect(page.getByTestId("coordinates")).toContainText("47.42537° N");
+  await expect(page.getByText(/Accurate to about 30 ft/)).toBeVisible();
+  // One format until someone asks for another.
   await expect(
-    page.getByRole("button", { name: "Get Location", exact: true }),
+    page.getByRole("button", { name: "UTM", exact: true }),
   ).toHaveCount(0);
+  await page
+    .getByRole("button", { name: "Change coordinate format", exact: true })
+    .click();
   await page.getByRole("button", { name: "DDM", exact: true }).click();
   await expect(page.getByTestId("coordinates")).toContainText("47° 25.522′ N");
   await page.getByRole("button", { name: "UTM", exact: true }).click();
@@ -198,7 +218,7 @@ test("editable emergency drafts distinguish subject location without opening a h
   await expect(page.getByRole("button", { name: /Practice/ })).toHaveCount(0);
   await page
     .getByRole("button", {
-      name: "Help for someone elsewhere / edit message",
+      name: "Help for someone who isn’t with me",
       exact: true,
     })
     .click();
@@ -219,7 +239,7 @@ test("editable emergency drafts distinguish subject location without opening a h
   ).not.toContainText("47.42537");
   await expect(
     page.getByRole("textbox", { name: "Emergency message" }),
-  ).toContainText("last known location");
+  ).toContainText("Last known location");
   expect(await page.evaluate(() => window.externalCalls)).toEqual([]);
   // Deliberately never click native handoff controls. Inert transports are exercised in unit tests.
 });
@@ -275,98 +295,130 @@ test("checklist, search, and articles work offline after launch", async ({
   await page.screenshot({ path: "test-results/screenshots/prepare.png" });
 });
 
-test("trip creation, midnight buffer, persistence, editing, and deletion", async ({
+const box = (page: Page, name: string) =>
+  page.getByRole("textbox", { name, exact: true });
+const button = (page: Page, name: string | RegExp) =>
+  page.getByRole(
+    "button",
+    typeof name === "string" ? { name, exact: true } : { name },
+  );
+const stored = (page: Page) =>
+  page.evaluate(() => JSON.parse(localStorage.getItem("trailsafe.local.v1")!));
+
+test("three answers and one button text a plan, then 'I'm back safe' ends it", async ({
+  page,
+}) => {
+  await setupLocation(page);
+  await page.clock.setFixedTime(new Date("2026-12-26T18:00:00Z"));
+  await page.goto("/plans/new");
+  await ready(page);
+  // A new hiker sees four boxes, not eighteen.
+  await expect(page.locator("input, textarea")).toHaveCount(5);
+  await box(page, "Trail or place").fill("Rattlesnake Ledge");
+  await page.getByLabel("Day", { exact: true }).fill("2026-12-26");
+  await button(page, "8 PM").click();
+  await box(page, "Name").fill("Sam");
+  await expect(page.getByTestId("check-in-summary")).toContainText(
+    "Sat, Dec 26, 10:00 PM",
+  );
+  await page.screenshot({ path: "test-results/screenshots/plan-new.png" });
+  await button(page, "Text plan to Sam").click();
+  await expect
+    .poll(() => page.evaluate(() => window.sharedText))
+    .toMatch(
+      /^MY TRIP PLAN\n\nIf you haven't heard from me by Sat, Dec 26, 10:00 PM/,
+    );
+  await expect(page.getByTestId("plan-preview")).toContainText(
+    "Back by: Sat, Dec 26, 8:00 PM",
+  );
+  await page.screenshot({ path: "test-results/screenshots/plan-sent.png" });
+  // Changing the return time moves the check-in time, and only now is it "updated".
+  await button(page, "Change plan").click();
+  await page.getByLabel("Time", { exact: true }).fill("23:00");
+  await expect(page.getByTestId("check-in-summary")).toContainText(
+    "Sun, Dec 27, 1:00 AM",
+  );
+  await button(page, "Text new plan to Sam").click();
+  await expect
+    .poll(() => page.evaluate(() => window.sharedText))
+    .toMatch(/^UPDATED TRIP PLAN/);
+  // The trip leads the first screen until it's finished there.
+  await page.goto("/");
+  await ready(page);
+  await expect(
+    page.getByText("Rattlesnake Ledge", { exact: true }),
+  ).toBeVisible();
+  await page.screenshot({
+    path: "test-results/screenshots/prepare-active.png",
+  });
+  await button(page, "I’m back safe").click();
+  await expect
+    .poll(() => page.evaluate(() => window.sharedText))
+    .toContain("I'm back safe from Rattlesnake Ledge");
+  await expect(button(page, "I’m back safe")).toHaveCount(0);
+  const data = await stored(page);
+  expect(data.plans[0].status).toBe("completed");
+  expect(data.profile.defaultTrustedContactName).toBe("Sam");
+  // The next plan already knows Sam.
+  await page.goto("/plans/new");
+  await expect(box(page, "Name")).toHaveValue("Sam");
+});
+
+test("planning for another day shows when you're leaving, and past times aren't offered", async ({
+  page,
+}) => {
+  await setupLocation(page);
+  await page.clock.setFixedTime(new Date("2026-12-27T01:00:00Z")); // 5 PM in Washington
+  await page.goto("/plans/new");
+  await ready(page);
+  await expect(button(page, "4 PM")).toHaveCount(0);
+  await expect(button(page, "6 PM")).toBeVisible();
+  const leaving = page.getByLabel("Leaving day", { exact: true });
+  await expect(leaving).toHaveCount(0);
+  await button(page, "Tomorrow").click();
+  await expect(leaving).toHaveValue("2026-12-27");
+  await expect(page.getByLabel("Leaving time", { exact: true })).toHaveValue(
+    "08:00",
+  );
+  await expect(button(page, "4 PM")).toBeVisible();
+  // Leaving today instead makes it an overnight, and the choice sticks.
+  await leaving.fill("2026-12-26");
+  await page.getByLabel("Day", { exact: true }).fill("2026-12-28");
+  await expect(leaving).toHaveValue("2026-12-26");
+});
+
+test("an incomplete plan explains what's missing in plain words", async ({
   page,
 }) => {
   await setupLocation(page);
   await page.goto("/plans/new");
   await ready(page);
-  const fields: { [label: string]: string } = {
-    "Trip title / destination": "Granite Mountain test",
-    "Your name": "Test Hiker",
-    "Party size": "2",
-    "Phone / contact method": "206 555 0100",
-    "Contact name": "Home Contact",
-    "Contact phone": "206 555 0199",
-    "Starting location / trailhead": "Granite Mountain Trailhead, King County",
-    "Planned route": "Summit\nReturn on same trail",
-    "Start date": "2026-09-06",
-    "Start time": "08:00",
-    "Return date": "2026-09-06",
-    "Expected return": "23:00",
-  };
-  for (const [label, value] of Object.entries(fields))
-    await page.getByRole("textbox", { name: label, exact: true }).fill(value);
-  await page
-    .getByRole("button", {
-      name: "Suggest: expected return + 2 hours",
-      exact: true,
-    })
-    .click();
-  await expect(
-    page.getByRole("textbox", { name: "Overdue date", exact: true }),
-  ).toHaveValue("2026-09-07");
-  await page
-    .getByRole("button", { name: "Save and preview", exact: true })
-    .click();
-  await expect(page.getByTestId("plan-preview")).toContainText(
-    "2026-09-07 01:00",
-  );
-  await page
-    .getByRole("button", { name: "Mark as Current", exact: true })
-    .click();
-  await expect(page.getByTestId("plan-preview")).toContainText("CURRENT");
-  await page
-    .getByRole("button", { name: "Share Trip Plan Now", exact: true })
-    .click();
-  await expect
-    .poll(() => page.evaluate(() => window.sharedText))
-    .toContain("not monitored");
+  await button(page, "Text plan to your contact").click();
+  await expect(page.getByText(/Add where you’re going/)).toBeVisible();
+  await expect(page.getByText(/Choose when you’ll be back/)).toBeVisible();
+  await expect(page.getByText(/Add who we should text/)).toBeVisible();
+  expect(await page.evaluate(() => window.sharedText)).toBe("");
+});
+
+test("plans can be saved for later, finished, reused and deleted", async ({
+  page,
+}) => {
+  await setupLocation(page);
+  await page.goto("/plans/new");
+  await ready(page);
+  await box(page, "Trail or place").fill("Mount Si");
+  await button(page, "Save for later").click();
+  await expect(page.getByTestId("plan-preview")).toContainText("Mount Si");
   await page.goto("/plans");
   await expect(
-    page.getByText("Granite Mountain test", { exact: true }),
+    page.getByRole("heading", { name: "Not sent yet", exact: true }),
   ).toBeVisible();
-  await page.reload();
-  await expect(
-    page.getByText("Granite Mountain test", { exact: true }),
-  ).toBeVisible();
-  await page.getByRole("button", { name: "Edit", exact: true }).click();
-  await page
-    .getByRole("textbox", { name: "Planned route", exact: true })
-    .fill("Changed route\nStay on main trail");
-  await page
-    .getByRole("button", { name: "Save Changes", exact: true })
-    .click();
-  await expect(page.getByTestId("plan-preview")).toContainText("Changed route");
-  await page
-    .getByRole("button", { name: "Share Trip Plan Now", exact: true })
-    .click();
-  await expect
-    .poll(() => page.evaluate(() => window.sharedText))
-    .toContain("Changed route");
-  await expect
-    .poll(() => page.evaluate(() => window.sharedText))
-    .toContain("UPDATED");
+  await button(page, "Finish").click();
+  await expect(box(page, "Trail or place")).toHaveValue("Mount Si");
   await page.goto("/plans");
-  await page.getByRole("button", { name: "Duplicate", exact: true }).click();
-  await expect(
-    page.getByRole("textbox", {
-      name: "Trip title / destination",
-      exact: true,
-    }),
-  ).toHaveValue("Granite Mountain test (copy)");
-  await page.goto("/plans");
-  await expect(
-    page.getByRole("button", { name: "Delete", exact: true }),
-  ).toHaveCount(2);
-  await page
-    .getByRole("button", { name: "Delete", exact: true })
-    .first()
-    .click();
-  await page.getByRole("button", { name: "Delete plan", exact: true }).click();
-  await expect(
-    page.getByRole("button", { name: "Delete", exact: true }),
-  ).toHaveCount(1);
+  await button(page, "Delete").click();
+  await button(page, "Delete plan").click();
+  await expect(page.getByText("Mount Si", { exact: true })).toHaveCount(0);
 });
 
 test("saved profile survives reload and prefills a new plan with dual vehicle selection", async ({
@@ -396,9 +448,11 @@ test("saved profile survives reload and prefills a new plan with dual vehicle se
     })
     .fill("WA RIV789");
 
-  await page.getByRole("button", { name: "Save Profile", exact: true }).click();
+  await page
+    .getByRole("button", { name: "Save my details", exact: true })
+    .click();
   await expect(
-    page.getByText("Profile saved on this device", { exact: true }),
+    page.getByText("Saved on this phone", { exact: true }),
   ).toBeVisible();
 
   await page.reload();
@@ -420,48 +474,17 @@ test("saved profile survives reload and prefills a new plan with dual vehicle se
 
   await page.goto("/plans/new");
   await ready(page);
-  await expect(
-    page.getByRole("textbox", { name: "Your name", exact: true }),
-  ).toHaveValue("Test Profile");
-  await expect(
-    page.getByRole("textbox", {
-      name: "Vehicle color, make, model",
-      exact: true,
-    }),
-  ).toHaveValue("Silver Subaru Outback");
-  await expect(
-    page.getByRole("textbox", { name: "License plate and state", exact: true }),
-  ).toHaveValue("WA SUB123");
-
-  // Select Car 2 and verify fields update
-  const car2Button = page.getByRole("button", { name: /Car 2:/ });
-  await expect(car2Button).toBeVisible();
-  await car2Button.click();
-
-  await expect(
-    page.getByRole("textbox", {
-      name: "Vehicle color, make, model",
-      exact: true,
-    }),
-  ).toHaveValue("Blue Rivian R1S");
-  await expect(
-    page.getByRole("textbox", { name: "License plate and state", exact: true }),
-  ).toHaveValue("WA RIV789");
-
-  // Switch back to Car 1
-  const car1Button = page.getByRole("button", { name: /Car 1:/ });
-  await expect(car1Button).toBeVisible();
-  await car1Button.click();
-
-  await expect(
-    page.getByRole("textbox", {
-      name: "Vehicle color, make, model",
-      exact: true,
-    }),
-  ).toHaveValue("Silver Subaru Outback");
-  await expect(
-    page.getByRole("textbox", { name: "License plate and state", exact: true }),
-  ).toHaveValue("WA SUB123");
+  await button(page, "Add more detail (optional)").click();
+  await expect(box(page, "Your name")).toHaveValue("Test Profile");
+  const car = box(page, "Car color, make and model");
+  const plate = box(page, "License plate and state");
+  await expect(car).toHaveValue("Silver Subaru Outback");
+  await expect(plate).toHaveValue("WA SUB123");
+  await button(page, "Blue Rivian R1S").click();
+  await expect(car).toHaveValue("Blue Rivian R1S");
+  await expect(plate).toHaveValue("WA RIV789");
+  await button(page, "Silver Subaru Outback").click();
+  await expect(plate).toHaveValue("WA SUB123");
 });
 
 test("small screen has no horizontal overflow and retains all tabs", async ({
@@ -483,24 +506,16 @@ test("small screen has no horizontal overflow and retains all tabs", async ({
   });
 });
 
-test("about screen displays native build and update info with check for updates action", async ({
+test("About shows a plain version and a way to send feedback", async ({
   page,
 }) => {
   await page.goto("/about");
   await ready(page);
-  await expect(page.getByText("Version Details")).toBeVisible();
   await expect(page.getByTestId("build-version")).toContainText(
-    /\d+\.\d+\.\d+/,
+    /TrailSafe \d+\.\d+\.\d+/,
   );
-  await expect(page.getByText("OTA Status")).toBeVisible();
-  const checkBtn = page.getByRole("button", { name: "Check for Updates" });
-  await expect(checkBtn).toBeVisible();
-  await checkBtn.click();
-  await expect(
-    page.getByText(
-      /OTA updates are only active on installed native builds|You are on the latest update/,
-    ),
-  ).toBeVisible();
+  await expect(button(page, /Send feedback/)).toBeVisible();
+  await expect(page.getByText(/OTA|Runtime|Channel|Update ID/)).toHaveCount(0);
 });
 
 test("tools put answers above settings and estimates use quick controls", async ({
@@ -577,33 +592,86 @@ test("Text 911 reaches the intercepted system handoff in one click", async ({
   const url = await page.evaluate(() => window.externalCalls[0]);
   expect(url).toMatch(/^sms:911/);
   expect(decodeURIComponent(url)).toContain("47.42537");
-  expect(decodeURIComponent(url)).toContain("Emergency at my location");
+  expect(decodeURIComponent(url)).toMatch(
+    /body=Emergency at 47\.42537, -121\.41382/,
+  );
   await expect(
     page.getByRole("textbox", { name: "Emergency message" }),
   ).toHaveCount(0);
 });
-test("Home exposes Plan separately from the packing checklist", async ({
+test("Text 911 waits briefly for a first fix instead of leaving the location out", async ({
   page,
 }) => {
-  await seedPlan(page, "current");
+  await setupLocation(page, { slow: 1500 });
+  await page.goto("/emergency");
+  await ready(page);
+  await button(page, "TEXT 911").click();
+  await expect
+    .poll(() => page.evaluate(() => window.externalCalls.length))
+    .toBe(1);
+  expect(
+    decodeURIComponent(await page.evaluate(() => window.externalCalls[0])),
+  ).toContain("47.42537");
+});
+test("Help opens at once over unsaved edits, and Back returns to them", async ({
+  page,
+}) => {
+  await setupLocation(page);
+  await page.goto("/plans/new");
+  await ready(page);
+  await box(page, "Trail or place").fill("Unsaved trip");
+  await page.getByRole("tab", { name: "Help", exact: true }).click();
+  await expect(button(page, "CALL 911")).toBeVisible();
+  await expect(page.getByText("Discard unsaved changes?")).toHaveCount(0);
+  await button(page, "Back").click();
+  await expect(box(page, "Trail or place")).toHaveValue("Unsaved trip");
+});
+test("Tools asks before using location", async ({ page }) => {
+  await setupLocation(page, { prompt: true });
+  await page.goto("/tools");
+  await ready(page);
+  await expect(button(page, "Use my location")).toBeVisible();
+  expect(await page.evaluate(() => window.locationWatches)).toBe(0);
+  await button(page, "Use my location").click();
+  await expect(page.getByTestId("headlamp-result")).toContainText(/\d|Now/);
+});
+test("after dark the headlamp answer is now, not a time that has passed", async ({
+  page,
+}) => {
+  await setupLocation(page);
+  await page.clock.setFixedTime(new Date("2026-12-27T04:00:00Z")); // 8 PM in Washington
+  await page.goto("/tools");
+  await ready(page);
+  await expect(page.getByTestId("headlamp-result")).toHaveText("Now");
+  await expect(page.getByText(/It’s dark. The sun comes up at/)).toBeVisible();
+});
+test("checklist items explain themselves, and winter and overnight lists are full", async ({
+  page,
+}) => {
+  await setupLocation(page);
   await page.goto("/");
   await ready(page);
-  await expect(
-    page.getByRole("button", { name: "Open current trip", exact: true }),
-  ).toBeVisible();
-  await page.getByRole("tab", { name: "Plan", exact: true }).click();
-  for (const name of ["Current", "Upcoming", "Past"])
+  const water = page.getByRole("checkbox", { name: "Water", exact: true });
+  const position = await water.boundingBox();
+  expect(position!.y).toBeLessThan(330); // the list, not an introduction, fills the first screen
+  await button(page, /^About Water/).click();
+  await expect(page.getByText("Common mistake", { exact: true })).toBeVisible();
+  await expect(page.getByText(/half a liter/)).toBeVisible();
+  await expect(water).not.toBeChecked(); // reading about it doesn't tick it
+  await page.screenshot({
+    path: "test-results/screenshots/checklist-open.png",
+  });
+  await button(page, "Overnight").click();
+  await button(page, "+ Snow or winter").click();
+  for (const name of [
+    "Tent or shelter",
+    "Bear-safe food storage",
+    "Traction for your boots",
+    "Avalanche forecast checked",
+  ])
     await expect(
-      page.getByRole("heading", { name, exact: true }),
+      page.getByRole("checkbox", { name, exact: true }),
     ).toBeVisible();
-  await expect(page.getByText("Original trip", { exact: true })).toBeVisible();
-  await page.getByRole("tab", { name: "Prepare", exact: true }).click();
-  await expect(
-    page.getByRole("checkbox", { name: "Water", exact: true }),
-  ).toBeVisible();
-  await expect(
-    page.getByRole("button", { name: "New Trip Plan", exact: true }),
-  ).toHaveCount(0);
 });
 
 async function seedPlan(page: Page, status: "current" | "completed") {
@@ -635,28 +703,20 @@ async function seedPlan(page: Page, status: "current" | "completed") {
     { ...initialData, plans: [plan] },
   );
 }
-test("completed edits persist and preserve completed status", async ({
+test("a finished plan keeps its details and can be reused", async ({
   page,
 }) => {
   await setupLocation(page);
   await seedPlan(page, "completed");
-  await page.goto("/plans/review-plan?edit=1");
+  await page.goto("/plans/review-plan");
   await ready(page);
-  await page
-    .getByRole("textbox", { name: "Trip title / destination" })
-    .fill("Edited completed trip");
-  await page
-    .getByRole("button", { name: "Save Changes", exact: true })
-    .click();
-  await expect(page.getByTestId("plan-preview")).toContainText(
-    "Edited completed trip",
-  );
-  await expect(page.getByTestId("plan-preview")).toContainText("COMPLETED");
-  const stored = await page.evaluate(
-    () => JSON.parse(localStorage.getItem("trailsafe.local.v1")!).plans[0],
-  );
-  expect(stored.title).toBe("Edited completed trip");
-  expect(stored.status).toBe("completed");
+  await button(page, "Use this plan again").click();
+  await expect(box(page, "Trail or place")).toHaveValue("Original trip");
+  const plans = (await stored(page)).plans;
+  expect(plans.map((p: { status: string }) => p.status)).toEqual([
+    "completed",
+    "draft",
+  ]);
 });
 test("voice-action cancellation returns to a usable plan", async ({ page }) => {
   await setupLocation(page);
@@ -664,8 +724,8 @@ test("voice-action cancellation returns to a usable plan", async ({ page }) => {
   await page.goto("/plan/current/complete");
   await ready(page);
   await page.getByRole("button", { name: "Cancel", exact: true }).click();
-  await expect(page.getByTestId("plan-preview")).toContainText("CURRENT");
-  await expect(page.getByText(/Updating your trip/)).toHaveCount(0);
+  await expect(page.getByTestId("plan-preview")).toContainText("Original trip");
+  expect((await stored(page)).plans[0].status).toBe("current");
 });
 test("failed voice storage write never announces completion or changes saved status", async ({
   page,
@@ -683,7 +743,7 @@ test("failed voice storage write never announces completion or changes saved sta
     };
   });
   await page
-    .getByRole("button", { name: "Mark Complete", exact: true })
+    .getByRole("button", { name: "I’m back safe", exact: true })
     .click();
   await expect(
     page.getByText("Could not finish", { exact: true }),
@@ -697,14 +757,15 @@ test("failed voice storage write never announces completion or changes saved sta
         JSON.parse(localStorage.getItem("trailsafe.local.v1")!).plans[0].status,
     ),
   ).toBe("current");
-  await expect(page.getByText(/Trip completed locally/)).toHaveCount(0);
+  await expect(page.getByText(/Trip finished/)).toHaveCount(0);
+  expect(await page.evaluate(() => window.sharedText)).toBe("");
 });
 test("navigation protects unsaved edits", async ({ page }) => {
   await setupLocation(page);
   await page.goto("/plans/new");
   await ready(page);
   await page
-    .getByRole("textbox", { name: "Trip title / destination" })
+    .getByRole("textbox", { name: "Trail or place" })
     .fill("Unsaved trip");
   await page.getByRole("button", { name: "About", exact: true }).click();
   await expect(
@@ -712,7 +773,7 @@ test("navigation protects unsaved edits", async ({ page }) => {
   ).toBeVisible();
   await page.getByRole("button", { name: "Keep editing", exact: true }).click();
   await expect(
-    page.getByRole("textbox", { name: "Trip title / destination" }),
+    page.getByRole("textbox", { name: "Trail or place" }),
   ).toHaveValue("Unsaved trip");
   await page.getByRole("tab", { name: "Prepare", exact: true }).click();
   await page
@@ -733,7 +794,7 @@ test("browser Back protects unsaved plans, and saving bypasses the warning", asy
     .getByRole("button", { name: "New Trip Plan", exact: true })
     .click();
   const title = page.getByRole("textbox", {
-    name: "Trip title / destination",
+    name: "Trail or place",
     exact: true,
   });
   await title.fill("Unsaved route");
@@ -754,21 +815,25 @@ test("browser Back protects unsaved plans, and saving bypasses the warning", asy
     .getByRole("button", { name: "New Trip Plan", exact: true })
     .click();
   await title.fill("Saved draft");
-  await page.getByRole("button", { name: "Save Draft", exact: true }).click();
+  await page
+    .getByRole("button", { name: "Save for later", exact: true })
+    .click();
   await expect(page.getByTestId("plan-preview")).toContainText("Saved draft");
   await expect(
     page.getByText("Discard unsaved changes?", { exact: true }),
   ).toHaveCount(0);
-  await page.getByRole("button", { name: "Edit Details", exact: true }).click();
+  await page.getByRole("button", { name: "Change plan", exact: true }).click();
   await expect(title).toBeInViewport();
   await title.fill("New unsaved edit");
-  await page.getByRole("button", { name: "Home", exact: true }).click();
+  await page.getByRole("tab", { name: "Prepare", exact: true }).click();
   await expect(
     page.getByText("Discard unsaved changes?", { exact: true }),
   ).toBeVisible();
   await page.getByRole("button", { name: "Keep editing", exact: true }).click();
   await expect(title).toHaveValue("New unsaved edit");
-  await page.getByRole("button", { name: "Save Draft", exact: true }).click();
+  await page
+    .getByRole("button", { name: "Save for later", exact: true })
+    .click();
   await expect(page.getByTestId("plan-preview")).toContainText(
     "New unsaved edit",
   );
@@ -779,32 +844,34 @@ test("profile edits are protected on tabs and browser Back, with no warning afte
 }) => {
   await page.goto("/plans");
   await ready(page);
-  await page.getByRole("button", { name: /My reusable profile/ }).click();
+  await page.getByRole("button", { name: /My details/ }).click();
   const name = page.getByRole("textbox", { name: "Your name", exact: true });
   await name.fill("Unsaved profile");
-  await page.getByRole("button", { name: "Home", exact: true }).click();
+  await page.getByRole("tab", { name: "Prepare", exact: true }).click();
   await page.getByRole("button", { name: "Keep editing", exact: true }).click();
   await expect(name).toHaveValue("Unsaved profile");
   await page.goBack();
   await page.getByRole("button", { name: "Keep editing", exact: true }).click();
   await expect(name).toHaveValue("Unsaved profile");
-  await page.getByRole("button", { name: "Save Profile", exact: true }).click();
+  await page
+    .getByRole("button", { name: "Save my details", exact: true })
+    .click();
   await expect(
-    page.getByText("Profile saved on this device", { exact: true }),
+    page.getByText("Saved on this phone", { exact: true }),
   ).toBeVisible();
-  await page.getByRole("button", { name: "Home", exact: true }).click();
+  await page.getByRole("tab", { name: "Prepare", exact: true }).click();
   await expect(
     page.getByText("Discard unsaved changes?", { exact: true }),
   ).toHaveCount(0);
   await page.getByRole("tab", { name: "Plan", exact: true }).click();
-  await page.getByRole("button", { name: /My reusable profile/ }).click();
+  await page.getByRole("button", { name: /My details/ }).click();
   await name.fill("Discard this profile edit");
-  await page.getByRole("button", { name: "Home", exact: true }).click();
+  await page.getByRole("tab", { name: "Prepare", exact: true }).click();
   await page
     .getByRole("button", { name: "Discard changes", exact: true })
     .click();
   await page.getByRole("tab", { name: "Plan", exact: true }).click();
-  await page.getByRole("button", { name: /My reusable profile/ }).click();
+  await page.getByRole("button", { name: /My details/ }).click();
   await expect(name).toHaveValue("Unsaved profile");
 });
 
@@ -823,42 +890,24 @@ test("Hiking needs no location watcher; Compass starts one and releases it on re
   await expect.poll(() => page.evaluate(() => window.locationClears)).toBe(1);
 });
 
-test("trip Today, Tomorrow and Now respect the selected zone and midnight rollover", async ({
-  page,
-}) => {
+test("Today and Tomorrow follow the trip's own time zone", async ({ page }) => {
   await page.clock.setFixedTime(new Date("2026-10-15T06:58:00Z"));
   await page.goto("/plans/new");
   await ready(page);
-  const zone = page.getByRole("textbox", {
-    name: "Trip time zone",
-    exact: true,
-  });
-  const date = page.getByRole("textbox", { name: "Start date", exact: true });
-  const time = page.getByRole("textbox", { name: "Start time", exact: true });
-  await page.getByRole("button", { name: "Eastern", exact: true }).click();
-  await expect(zone).toHaveValue("America/New_York");
-  await page.getByRole("button", { name: "Today", exact: true }).click();
-  await expect(date).toHaveValue("2026-10-15");
-  await page
-    .getByRole("button", { name: "Tomorrow", exact: true })
-    .first()
-    .click();
-  await expect(date).toHaveValue("2026-10-16");
-  await page.getByRole("button", { name: "Now", exact: true }).click();
-  await expect(date).toHaveValue("2026-10-15");
-  await expect(time).toHaveValue("03:00");
-  await page.getByRole("button", { name: "Pacific", exact: true }).click();
-  await expect(zone).toHaveValue("America/Los_Angeles");
-  await page.getByRole("button", { name: "Today", exact: true }).click();
-  await expect(date).toHaveValue("2026-10-14");
-  await page.getByRole("button", { name: "Now", exact: true }).click();
-  await expect(date).toHaveValue("2026-10-15");
-  await expect(time).toHaveValue("00:00");
-  await zone.fill("America/Invalid_Zone");
-  await page.getByRole("button", { name: "Save Draft", exact: true }).click();
-  await expect(
-    page.getByText(/Enter a valid IANA time zone/),
-  ).toBeVisible();
+  const day = page.getByLabel("Day", { exact: true });
+  await button(page, "Add more detail (optional)").click();
+  await button(page, /^Time zone:/).click();
+  await button(page, "Eastern").click();
+  await button(page, "Today").click();
+  await expect(day).toHaveValue("2026-10-15");
+  await button(page, "Tomorrow").click();
+  await expect(day).toHaveValue("2026-10-16");
+  await button(page, "Pacific").click();
+  await button(page, "Today").click();
+  await expect(day).toHaveValue("2026-10-14");
+  await box(page, "Trip time zone").fill("America/Invalid_Zone");
+  await button(page, "Save for later").click();
+  await expect(page.getByText(/Choose a valid time zone/)).toBeVisible();
 });
 
 test("first packing check for the current trip stays current after reload", async ({
@@ -872,7 +921,7 @@ test("first packing check for the current trip stays current after reload", asyn
     page.getByRole("checkbox", { name: "Water", exact: true }),
   ).toBeChecked();
   await expect(
-    page.getByText("Checklist may be from a previous trip", { exact: true }),
+    page.getByText("Packing for a new trip?", { exact: true }),
   ).toHaveCount(0);
   await expect
     .poll(() =>
@@ -888,21 +937,22 @@ test("first packing check for the current trip stays current after reload", asyn
     page.getByRole("checkbox", { name: "Water", exact: true }),
   ).toBeChecked();
   await expect(
-    page.getByText("Checklist may be from a previous trip", { exact: true }),
+    page.getByText("Packing for a new trip?", { exact: true }),
   ).toHaveCount(0);
 });
 
-test("five roomy tabs keep Home and About beside every tab title", async ({
-  page,
-}) => {
+test("five roomy tabs keep About beside every title", async ({ page }) => {
   await setupLocation(page);
   await page.setViewportSize({ width: 320, height: 700 });
   await page.goto("/");
   await ready(page);
-  await expect(page.getByRole("tab")).toHaveCount(5);
-  await expect(
-    page.getByRole("tab", { name: "Home", exact: true }),
-  ).toHaveCount(0);
+  await expect(page.getByRole("tab")).toHaveText([
+    "Prepare",
+    "Plan",
+    "Help",
+    "Guide",
+    "Tools",
+  ]);
   for (const [name, title] of [
     ["Plan", "Trip Plans"],
     ["Prepare", "Prepare"],
@@ -913,21 +963,16 @@ test("five roomy tabs keep Home and About beside every tab title", async ({
     const tab = page.getByRole("tab", { name, exact: true });
     await tab.click();
     await expect(tab).toHaveAttribute("aria-selected", "true");
-    const home = page.getByRole("button", { name: "Home", exact: true });
     const about = page.getByRole("button", { name: "About", exact: true });
     const heading = page.getByRole("heading", { name: title, exact: true });
     await expect(heading).toBeVisible();
-    const [homeBox, titleBox, infoBox, tabBox] = await Promise.all([
-      home.boundingBox(),
+    const [titleBox, infoBox, tabBox] = await Promise.all([
       heading.boundingBox(),
       about.boundingBox(),
       tab.boundingBox(),
     ]);
-    expect(homeBox!.width).toBeGreaterThanOrEqual(44);
-    expect(homeBox!.height).toBeGreaterThanOrEqual(44);
     expect(infoBox!.width).toBeGreaterThanOrEqual(44);
     expect(infoBox!.height).toBeGreaterThanOrEqual(44);
-    expect(homeBox!.x + homeBox!.width).toBeLessThanOrEqual(titleBox!.x);
     expect(infoBox!.x).toBeGreaterThanOrEqual(titleBox!.x + titleBox!.width);
     expect(tabBox!.width).toBeGreaterThanOrEqual(63);
     expect(tabBox!.height).toBeGreaterThanOrEqual(56);
@@ -940,13 +985,5 @@ test("five roomy tabs keep Home and About beside every tab title", async ({
     ).toBeVisible();
     await page.getByRole("button", { name: "Back", exact: true }).click();
     await expect(heading).toBeVisible();
-    await home.click();
-    await expect(
-      page.getByRole("heading", { name: "TrailSafe", exact: true }),
-    ).toBeVisible();
   }
-  await page.getByRole("tab", { name: "Plan", exact: true }).click();
-  await page.screenshot({
-    path: "test-results/screenshots/five-tabs-small.png",
-  });
 });

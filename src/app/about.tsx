@@ -3,22 +3,22 @@ import {
   Button,
   Callout,
   Card,
-  fonts,
   Heading,
   Kicker,
   Note,
   Row,
   Screen,
   T,
-  useThemeStyles,
 } from "@/components/trailsafe/ui";
 import { useApp } from "@/state/app";
 import { useStore } from "@/state/store";
+import { tripPhase } from "@/lib/plans";
 import Constants from "expo-constants";
 import { router } from "expo-router";
 import * as Updates from "expo-updates";
 import {
   ExternalLink,
+  MessageSquare,
   RefreshCw,
   Trash2,
   UserRound,
@@ -26,10 +26,8 @@ import {
 import { useState } from "react";
 import { Linking, Platform, View } from "react-native";
 import { shouldInitializeCrashDiagnostics } from "@/lib/diagnostics";
-import { getGuideContentVersion } from "@/lib/search-indexing";
 
 export default function About() {
-  const { C } = useThemeStyles();
   const { reset, error, reminderStatus, data } = useStore(),
     { run, notify, setDialog } = useApp();
   const [checkingUpdate, setCheckingUpdate] = useState(false);
@@ -37,50 +35,18 @@ export default function About() {
   const appVersion = Constants.expoConfig?.version || "0.1.0";
   const buildNumber =
     Platform.OS === "ios"
-      ? Constants.expoConfig?.ios?.buildNumber || "1"
+      ? // The installed build's own number; app.json's copy goes stale when EAS counts builds.
+        Constants.platform?.ios?.buildNumber || "1"
       : Platform.OS === "android"
-        ? String(Constants.expoConfig?.android?.versionCode || 1)
+        ? String(Constants.platform?.android?.versionCode || 1)
         : "web";
-  const platformInfo =
-    Platform.OS === "web"
-      ? "Web (Browser)"
-      : `${Platform.OS === "ios" ? "iOS" : "Android"} ${Platform.Version} · ${__DEV__ ? "Development" : "Release"}`;
-  const runtimeVersion =
-    Updates.runtimeVersion ||
-    (typeof Constants.expoConfig?.runtimeVersion === "string"
-      ? Constants.expoConfig.runtimeVersion
-      : (
-          Constants.expoConfig?.runtimeVersion as
-            { policy?: string } | undefined
-        )?.policy) ||
-    appVersion;
-
   const isOtaEnabled = Platform.OS !== "web" && Updates.isEnabled;
-  const updateStatusText = !isOtaEnabled
-    ? Platform.OS === "web"
-      ? "N/A (Web)"
-      : "Disabled (Local / Dev)"
-    : Updates.isEmbeddedLaunch
-      ? "Embedded Binary"
-      : "Active OTA Update";
-
-  const updateDate = Updates.createdAt
-    ? new Date(Updates.createdAt).toLocaleDateString(undefined, {
-        month: "short",
-        day: "numeric",
-        year: "numeric",
-        hour: "2-digit",
-        minute: "2-digit",
-      })
-    : null;
-
+  const liveTrip = data.plans.some((p) =>
+    ["active", "overdue"].includes(tripPhase(p)),
+  );
   const checkForUpdates = async () => {
-    if (data.plans.some((p) => p.status === "current")) {
-      notify("Finish your current trip before applying app updates.");
-      return;
-    }
-    if (!isOtaEnabled) {
-      notify("OTA updates are only active on installed native builds.");
+    if (liveTrip) {
+      notify("Finish your trip before updating the app.");
       return;
     }
     setCheckingUpdate(true);
@@ -99,7 +65,7 @@ export default function About() {
           },
         });
       } else {
-        notify("You are on the latest update.");
+        notify("You have the latest version.");
       }
     } catch (err) {
       notify(`Check failed: ${(err as Error).message}`);
@@ -161,8 +127,8 @@ export default function About() {
           saved with your plans.
         </T>
         <Row
-          title="My reusable profile"
-          subtitle="Name, contact method, vehicle, and equipment"
+          title="My details"
+          subtitle="Name, phone, car and who to text"
           icon={UserRound}
           onPress={() => router.push("/profile")}
         />
@@ -203,10 +169,7 @@ export default function About() {
       <Kicker>Content & sources</Kicker>
       <Card>
         <Heading>TrailSafe</Heading>
-        <T>
-          Safety guidance is bundled with the app for offline use. Content
-          version: {getGuideContentVersion()}.
-        </T>
+        <T>Safety guidance is built into the app and works offline.</T>
         <T style={{ marginTop: 12 }}>
           Guidance draws on and cites public material from authoritative
           sources, including King County Search & Rescue, King County 911, the
@@ -224,162 +187,33 @@ export default function About() {
           onPress={() => router.push("/resources")}
         />
       </Card>
-      <Kicker>Build & Update Info</Kicker>
+      <Kicker>Version & feedback</Kicker>
       <Card>
-        <Heading>Version Details</Heading>
-        <View style={{ gap: 4, marginVertical: 8 }}>
-          <View
-            style={{
-              flexDirection: "row",
-              justifyContent: "space-between",
-              alignItems: "center",
-              paddingVertical: 8,
-              borderBottomWidth: 1,
-              borderBottomColor: C.line,
-            }}
-          >
-            <T style={{ fontFamily: fonts.bold, color: C.muted, fontSize: 13 }}>
-              App Version
-            </T>
-            <T
-              selectable
-              testID="build-version"
-              style={{ fontFamily: fonts.bold, fontSize: 13 }}
-            >
-              {appVersion} ({buildNumber})
-            </T>
+        <T selectable testID="build-version">
+          {`TrailSafe ${appVersion} (${buildNumber})`}
+        </T>
+        <Row
+          title="Send feedback"
+          subtitle="Opens our contact page. Mention the version above."
+          icon={MessageSquare}
+          onPress={() =>
+            void run(() =>
+              Linking.openURL("https://adventureleader.org/contact"),
+            )
+          }
+        />
+        {isOtaEnabled && (
+          <View style={{ marginTop: 10 }}>
+            <Button
+              label={checkingUpdate ? "Checking…" : "Check for Updates"}
+              icon={RefreshCw}
+              variant="outline"
+              small
+              disabled={checkingUpdate}
+              onPress={() => void run(checkForUpdates)}
+            />
           </View>
-          <View
-            style={{
-              flexDirection: "row",
-              justifyContent: "space-between",
-              alignItems: "center",
-              paddingVertical: 8,
-              borderBottomWidth: 1,
-              borderBottomColor: C.line,
-            }}
-          >
-            <T style={{ fontFamily: fonts.bold, color: C.muted, fontSize: 13 }}>
-              Platform
-            </T>
-            <T selectable style={{ fontSize: 13 }}>
-              {platformInfo}
-            </T>
-          </View>
-          <View
-            style={{
-              flexDirection: "row",
-              justifyContent: "space-between",
-              alignItems: "center",
-              paddingVertical: 8,
-              borderBottomWidth: 1,
-              borderBottomColor: C.line,
-            }}
-          >
-            <T style={{ fontFamily: fonts.bold, color: C.muted, fontSize: 13 }}>
-              Runtime Version
-            </T>
-            <T selectable style={{ fontSize: 13 }}>
-              {runtimeVersion}
-            </T>
-          </View>
-          <View
-            style={{
-              flexDirection: "row",
-              justifyContent: "space-between",
-              alignItems: "center",
-              paddingVertical: 8,
-              borderBottomWidth:
-                !!Updates.channel || !!Updates.updateId || !!updateDate ? 1 : 0,
-              borderBottomColor: C.line,
-            }}
-          >
-            <T style={{ fontFamily: fonts.bold, color: C.muted, fontSize: 13 }}>
-              OTA Status
-            </T>
-            <T
-              selectable
-              style={{
-                fontSize: 13,
-                fontFamily: fonts.bold,
-                color: isOtaEnabled ? C.green : C.muted,
-              }}
-            >
-              {updateStatusText}
-            </T>
-          </View>
-          {!!Updates.channel && (
-            <View
-              style={{
-                flexDirection: "row",
-                justifyContent: "space-between",
-                alignItems: "center",
-                paddingVertical: 8,
-                borderBottomWidth: 1,
-                borderBottomColor: C.line,
-              }}
-            >
-              <T
-                style={{ fontFamily: fonts.bold, color: C.muted, fontSize: 13 }}
-              >
-                Channel
-              </T>
-              <T selectable style={{ fontSize: 13 }}>
-                {Updates.channel}
-              </T>
-            </View>
-          )}
-          {!!Updates.updateId && (
-            <View
-              style={{
-                flexDirection: "row",
-                justifyContent: "space-between",
-                alignItems: "center",
-                paddingVertical: 8,
-                borderBottomWidth: !!updateDate ? 1 : 0,
-                borderBottomColor: C.line,
-              }}
-            >
-              <T
-                style={{ fontFamily: fonts.bold, color: C.muted, fontSize: 13 }}
-              >
-                Update ID
-              </T>
-              <T selectable style={{ fontSize: 13, fontFamily: fonts.bold }}>
-                {Updates.updateId.slice(0, 8)}…
-              </T>
-            </View>
-          )}
-          {!!updateDate && (
-            <View
-              style={{
-                flexDirection: "row",
-                justifyContent: "space-between",
-                alignItems: "center",
-                paddingVertical: 8,
-              }}
-            >
-              <T
-                style={{ fontFamily: fonts.bold, color: C.muted, fontSize: 13 }}
-              >
-                Update Released
-              </T>
-              <T selectable style={{ fontSize: 13 }}>
-                {updateDate}
-              </T>
-            </View>
-          )}
-        </View>
-        <View style={{ marginTop: 10 }}>
-          <Button
-            label={checkingUpdate ? "Checking…" : "Check for Updates"}
-            icon={RefreshCw}
-            variant="outline"
-            small
-            disabled={checkingUpdate}
-            onPress={() => void run(checkForUpdates)}
-          />
-        </View>
+        )}
       </Card>
     </Screen>
   );

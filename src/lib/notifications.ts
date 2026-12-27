@@ -17,6 +17,7 @@ Notifications.setNotificationHandler({
 export async function reconcileTripReminders(
   plans: TripPlan[],
   requestPermission = false,
+  isCurrent: () => boolean = () => true,
 ): Promise<ReminderStatus> {
   if (Platform.OS === "web")
     return plans.some((p) => p.status === "current" && p.remind)
@@ -67,5 +68,7 @@ export async function reconcileTripReminders(
       },
     },
     requestPermission,
+    Date.now(),
+    isCurrent,
   );
 }

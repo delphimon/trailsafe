@@ -3,7 +3,15 @@ import { router, useLocalSearchParams } from "expo-router";
 import { Button, Note, Screen, T } from "@/components/trailsafe/ui";
 import { useStore } from "@/state/store";
 import { useApp } from "@/state/app";
-import { activateTrip, completeTrip, validatePlan } from "@/lib/plans";
+import {
+  activateTrip,
+  completeTrip,
+  contactName,
+  nextLiveTrip,
+  planName,
+  validatePlan,
+} from "@/lib/plans";
+import { useTripActions } from "@/hooks/use-trip-actions";
 
 export default function CurrentPlanActionScreen() {
   const { action } = useLocalSearchParams<{ action: string }>();
@@ -11,6 +19,11 @@ export default function CurrentPlanActionScreen() {
   const { notify, setDialog } = useApp();
   const processed = useRef<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const { textBackSafe } = useTripActions();
+  const text = useRef(textBackSafe);
+  useEffect(() => {
+    text.current = textBackSafe;
+  });
   useEffect(() => {
     if (!ready || processed.current === action) return;
     processed.current = action;
@@ -20,7 +33,7 @@ export default function CurrentPlanActionScreen() {
     }
     const target =
       action === "complete"
-        ? data.plans.find((p) => p.status === "current")
+        ? nextLiveTrip(data.plans)
         : action === "start"
           ? data.plans
               .filter((p) => p.status === "draft")
@@ -29,8 +42,8 @@ export default function CurrentPlanActionScreen() {
     if (!target) {
       notify(
         action === "complete"
-          ? "No current trip to complete."
-          : "No draft trip to start.",
+          ? "You don’t have a trip under way."
+          : "You don’t have a saved trip to start.",
       );
       router.replace("/plans");
       return;
@@ -39,7 +52,7 @@ export default function CurrentPlanActionScreen() {
       action === "start" &&
       validatePlan({ ...target, status: "current" }).length > 0
     ) {
-      notify("Complete required trip details before starting.");
+      notify("Finish your plan before you start.");
       router.replace({
         pathname: "/plans/[id]",
         params: { id: target.id, edit: "1" },
@@ -49,9 +62,12 @@ export default function CurrentPlanActionScreen() {
     const returnToPlan = () =>
       router.replace({ pathname: "/plans/[id]", params: { id: target.id } });
     setDialog({
-      title: action === "complete" ? "Complete Trip Plan" : "Start Trip",
-      message: `${action === "complete" ? "Complete" : "Start"} “${target.title || "this trip"}” locally? Nobody is notified automatically.${action === "start" && data.plans.some((p) => p.status === "current") ? " The previous current trip will become a draft." : ""}`,
-      confirmLabel: action === "complete" ? "Mark Complete" : "Start Trip",
+      title: action === "complete" ? "Are you back safe?" : "Start this trip?",
+      message:
+        action === "complete"
+          ? `This finishes “${planName(target)}” and opens a text to ${contactName(target)}. You tap Send.`
+          : `“${planName(target)}” will show as your trip. Nobody is told until you text them the plan.`,
+      confirmLabel: action === "complete" ? "I’m back safe" : "Start trip",
       onCancel: returnToPlan,
       onConfirm: async () => {
         setBusy(true);
@@ -63,10 +79,11 @@ export default function CurrentPlanActionScreen() {
           );
           notify(
             action === "complete"
-              ? "Trip completed locally. Confirm safe return directly with your contact."
-              : "Current trip saved. Share your plan with your contact.",
+              ? "Trip finished. Now send the text."
+              : "Trip started. Text your plan to your contact.",
           );
           router.replace({ pathname: "/plans/[id]", params: { id: saved.id } });
+          if (action === "complete") await text.current(saved);
         } finally {
           setBusy(false);
         }
@@ -78,7 +95,7 @@ export default function CurrentPlanActionScreen() {
       <T>
         {busy ? "Saving your trip…" : "Confirm the trip action to continue."}
       </T>
-      <Note>Completing a trip here does not notify your contacts.</Note>
+      <Note>Nobody is told until you send them a text.</Note>
       <Button
         label="Return to trip plans"
         disabled={busy}

@@ -93,3 +93,13 @@ test("editing a plan replaces stale reminder text even when deadlines stay the s
     computeTripReminderIntents(changed, 0).map(reminderId),
   );
 });
+
+test("a slow run stops once newer plans have been saved", async () => {
+  const a = adapter([{ identifier: "old", data: { owner: "trailsafe" } }]);
+  assert.equal(
+    await reconcileReminders([plan], a.api, false, 0, () => false),
+    "idle",
+  );
+  assert.deepEqual(a.cancelled, []);
+  assert.deepEqual(a.scheduled, []);
+});

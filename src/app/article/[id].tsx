@@ -28,7 +28,7 @@ export default function ArticleScreen() {
   useFocusEffect(
     useCallback(() => {
       if (isIncident) {
-        return requestLocation();
+        return requestLocation({ ask: false });
       }
     }, [isIncident, requestLocation]),
   );

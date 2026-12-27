@@ -1,12 +1,22 @@
 /** Shared dialogs, system handoffs and foreground emergency location. */
 
-import React, { createContext, useContext, useState, useEffect } from "react";
+import React, {
+  createContext,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import { Linking, Platform, Share } from "react-native";
 import { router, usePathname } from "expo-router";
 import * as Clipboard from "expo-clipboard";
 import * as SMS from "expo-sms";
 import { useLocation } from "@/hooks/use-location";
-import { performEmergencyAction, buildEmergencyDraft } from "@/lib/emergency";
+import {
+  NO_SITUATION,
+  performEmergencyAction,
+  buildEmergencyDraft,
+} from "@/lib/emergency";
 import { useStore } from "@/state/store";
 
 /** Generic modal alert/confirmation dialog state. */
@@ -24,6 +34,8 @@ type AppValue = {
   /** Active modal dialog, or null if no dialog is presented. */
   dialog: Dialog | null;
   navigate: (action: () => void) => void;
+  /** Opens Help at once, even over unsaved edits. The edits stay underneath; Back returns to them. */
+  openHelp: () => void;
   setNavigationGuard: (guard: ((action: () => void) => void) | null) => void;
   setDialog: (v: Dialog | null) => void;
   /** Active temporary toast message text. */
@@ -62,13 +74,40 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const navigate = (action: () => void) =>
     navigationGuard ? navigationGuard(action) : action();
   const location = useLocation();
+  const notify = (text: string) => setToast(text);
   const { data } = useStore();
 
+  const openHelp = () => {
+    if (navigationGuard)
+      router.push({ pathname: "/emergency", params: { back: "1" } });
+    else router.navigate("/emergency");
+  };
+
   const requestLocation = location.requestLocation;
+  const latestLocation = useRef(location);
+  useEffect(() => {
+    latestLocation.current = location;
+  }, [location]);
+  /** A tap on Text 911 can beat the first GPS fix. Give it a few seconds, never longer. */
+  const fixForText = async () => {
+    const waiting = () => {
+      const { fix, status } = latestLocation.current;
+      return !fix && ["idle", "ask", "locating"].includes(status);
+    };
+    if (!waiting()) return latestLocation.current.fix;
+    notify("Getting your location…");
+    const release = requestLocation();
+    try {
+      for (let i = 0; i < 32 && waiting(); i++)
+        await new Promise((resolve) => setTimeout(resolve, 250));
+    } finally {
+      release();
+    }
+    return latestLocation.current.fix;
+  };
   useEffect(() => {
     if (path === "/emergency") return requestLocation();
   }, [path, requestLocation]);
-  const notify = (text: string) => setToast(text);
   React.useEffect(() => {
     if (!toast) return;
     const t = setTimeout(() => setToast(""), 4000);
@@ -120,10 +159,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       "Check Messages for replies. TrailSafe cannot verify sending or delivery.",
     );
   };
-  const emergency = async (
-    kind: "call" | "text",
-    situation = "Describe what happened",
-  ) =>
+  const emergency = async (kind: "call" | "text", situation = NO_SITUATION) =>
     run(async () => {
       await performEmergencyAction(kind, {
         call: async () => {
@@ -144,9 +180,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           } else {
             await sendEmergencyText(
               buildEmergencyDraft(
-                location.fix,
+                await fixForText(),
                 situation,
-                undefined,
                 data.profile.travelerPhone,
                 "here",
               ),
@@ -160,6 +195,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       value={{
         dialog,
         navigate,
+        openHelp,
         setNavigationGuard,
         setDialog,
         toast,

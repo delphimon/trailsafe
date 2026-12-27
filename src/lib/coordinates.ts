@@ -152,6 +152,15 @@ export function fixAge(fix: Fix, now = Date.now()): number {
   return Math.max(0, Math.floor((now - fix.timestamp) / 1000));
 }
 
+/** "Accurate to about 30 ft", rounded so it reads as the estimate it is. */
+export function accuracyLabel(fix: Pick<Fix, "accuracy">): string {
+  if (fix.accuracy == null || fix.accuracy < 0) return "Accuracy unknown";
+  const feet = fix.accuracy * 3.28084;
+  if (feet >= 5280) return `Accurate to about ${Math.ceil(feet / 5280)} mi`;
+  const step = feet < 100 ? 10 : feet < 1000 ? 50 : 100;
+  return `Accurate to about ${Math.max(10, Math.ceil(feet / step) * step).toLocaleString("en-US")} ft`;
+}
+
 /**
  * Evaluates safety warning conditions for a location fix:
  * - Stale fix: >= 120 seconds old.
@@ -166,12 +175,12 @@ export function fixAge(fix: Fix, now = Date.now()): number {
 export function fixWarnings(fix: Fix, now = Date.now()): string[] {
   return [
     fixAge(fix, now) >= 120
-      ? "STALE LOCATION — this fix is over 2 minutes old. It may no longer represent your position."
+      ? "STALE LOCATION — over 2 minutes old. You may have moved since."
       : "",
     fix.accuracy == null || fix.accuracy < 0
       ? "Accuracy unknown — describe landmarks to 911."
       : fix.accuracy > 100
-        ? "LOW ACCURACY — this position may be imprecise. Tell 911 the uncertainty."
+        ? "LOW ACCURACY — you could be some distance from this point. Tell 911 how accurate it is."
         : "",
     fix.mocked
       ? "SIMULATED LOCATION — the device reports this position as mocked."

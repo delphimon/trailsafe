@@ -8,61 +8,38 @@ final class TrailSafeSmoke: XCTestCase {
 
     func testFiveBottomDestinationsHeaderNavigationAndBundledGuide() {
         let app = launch()
-        XCTAssertTrue(app.staticTexts["TrailSafe"].waitForExistence(timeout: 20))
         assertBottomDestinations(app)
-        assertHeaderNavigation("TrailSafe", app)
-        for (tab, title) in [("Plan", "Trip Plans"), ("Prepare", "Prepare"), ("Help", "Need Help?"), ("Guide", "Safety Guide"), ("Tools", "Tools")] {
+        // A trip under way leads the first screen.
+        XCTAssertTrue(app.staticTexts["Smoke current hike"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["I’m back safe"].exists)
+        capture("ios-prepare-active-trip", app)
+        for (tab, title) in [("Plan", "Trip Plans"), ("Help", "Need Help?"), ("Guide", "Safety Guide"), ("Tools", "Tools"), ("Prepare", "Prepare")] {
             element(tab, app).tap()
             XCTAssertTrue(app.staticTexts[title].waitForExistence(timeout: 10))
             assertBottomDestinations(app)
             assertHeaderNavigation(title, app)
-            capture("ios-root-\(tab.lowercased())-header", app)
-            app.buttons["Home"].tap()
-            XCTAssertTrue(app.staticTexts["TrailSafe"].waitForExistence(timeout: 10))
-            element(tab, app).tap()
-            XCTAssertTrue(app.staticTexts[title].waitForExistence(timeout: 10))
+            capture("ios-root-\(tab.lowercased())", app)
             app.buttons["About"].tap()
             XCTAssertTrue(app.staticTexts["About TrailSafe"].waitForExistence(timeout: 10))
-            assertHeaderNavigation("About", app)
-            capture("ios-about-from-\(tab.lowercased())", app)
-            app.buttons["Home"].tap()
-            XCTAssertTrue(app.staticTexts["TrailSafe"].waitForExistence(timeout: 10))
+            app.buttons["Back"].tap()
+            XCTAssertTrue(app.staticTexts[title].waitForExistence(timeout: 10))
         }
-        XCTAssertTrue(app.buttons["Open current trip"].waitForExistence(timeout: 10))
-        capture("ios-home-current-trip", app)
-        app.buttons["Open current trip"].tap()
-        XCTAssertTrue(app.staticTexts["Smoke current hike"].waitForExistence(timeout: 10))
-        capture("ios-home-open-current-trip", app)
-        element("Home", app).tap()
-        app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "All trip plans")).firstMatch.tap()
-        XCTAssertTrue(app.staticTexts["Current, upcoming and past trip plans"].waitForExistence(timeout: 10))
-        for group in ["Current", "Upcoming", "Past"] {
-            XCTAssertTrue(app.staticTexts[group].exists, "Missing trip group: \(group)")
+        element("Plan", app).tap()
+        for group in ["On the trail now", "Upcoming", "Past"] {
+            let heading = app.staticTexts[group].firstMatch
+            scrollTo(heading, app)
+            XCTAssertTrue(heading.isHittable, "Missing trip group: \(group)")
         }
-        capture("ios-trips", app)
-        scrollTo(element("Smoke upcoming hike", app), app)
-        XCTAssertTrue(element("Smoke upcoming hike", app).isHittable)
-        capture("ios-trips-upcoming", app)
-        scrollTo(element("Smoke past hike", app), app)
-        XCTAssertTrue(element("Smoke past hike", app).isHittable)
         capture("ios-trips-past", app)
-        element("Prepare", app).tap()
-        XCTAssertTrue(app.staticTexts["Ten Essentials and the gear to bring"].waitForExistence(timeout: 10))
-        capture("ios-prepare", app)
         element("Guide", app).tap()
-        XCTAssertTrue(app.staticTexts["Safety Guide"].waitForExistence(timeout: 10))
         let search = app.textFields["Search safety topics"]
         XCTAssertTrue(search.waitForExistence(timeout: 10))
-        search.tap()
-        search.typeText("cold")
-        capture("ios-guide-search", app)
+        enter("cold", in: search, app)
         let article = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Cold & hypothermia")).firstMatch
         XCTAssertTrue(article.waitForExistence(timeout: 10))
         article.tap()
         XCTAssertTrue(app.staticTexts["Cold & Hypothermia"].waitForExistence(timeout: 10))
         capture("ios-bundled-cold-guide", app)
-        element("Home", app).tap()
-        XCTAssertTrue(app.staticTexts["TrailSafe"].waitForExistence(timeout: 10))
     }
 
     func testAnswersAboveFoldAndNativeHikingSliders() {
@@ -114,7 +91,7 @@ final class TrailSafeSmoke: XCTestCase {
         XCTAssertTrue(app.staticTexts["Useful answers, right at hand"].waitForExistence(timeout: 10))
         scrollTo(app.buttons["Date & daylight details"], app)
         app.buttons["Date & daylight details"].tap()
-        let date = app.buttons.matching(NSPredicate(format: "label MATCHES %@", "[0-9]{4}-[0-9]{2}-[0-9]{2}")).firstMatch
+        let date = app.buttons.matching(NSPredicate(format: "label MATCHES %@", "[A-Z][a-z]{2}, [A-Z][a-z]{2} [0-9]{1,2}")).firstMatch
         scrollTo(date, app)
         let initialDate = date.label
         date.tap()
@@ -122,14 +99,17 @@ final class TrailSafeSmoke: XCTestCase {
         XCTAssertGreaterThanOrEqual(app.pickerWheels.count, 3)
         scrollTo(app.buttons["Done"], app)
         // The isolated simulator uses the default English month/day/year spinner.
-        let nextDay = initialDate.hasSuffix("-13") ? "14" : "13"
+        let day = Int(initialDate.split(separator: " ").last!)!
+        // A neighboring day: long spins can stop short on a busy machine.
+        let nextDay = String(day > 2 ? day - 2 : day + 2)
         app.pickerWheels.element(boundBy: 1).adjust(toPickerWheelValue: nextDay)
-        let selectedDate = String(initialDate.dropLast(2)) + nextDay
-        XCTAssertTrue(app.buttons[selectedDate].waitForExistence(timeout: 10))
+        // The weekday changes with the day, so match on the day alone.
+        let selected = app.buttons.matching(NSPredicate(format: "label MATCHES %@", "[A-Z][a-z]{2}, [A-Z][a-z]{2} \(nextDay)")).firstMatch
+        XCTAssertTrue(selected.waitForExistence(timeout: 10))
         capture("ios-native-daylight-date-picker", app)
         app.buttons["Done"].tap()
         XCTAssertFalse(app.pickerWheels.firstMatch.exists)
-        XCTAssertTrue(app.buttons[selectedDate].exists, "Done should retain the selected date")
+        XCTAssertTrue(selected.exists, "Done should retain the selected date")
         app.buttons["More"].tap()
         let guidance = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "phone’s Clock timer")).firstMatch
         scrollTo(guidance, app)
@@ -146,6 +126,12 @@ final class TrailSafeSmoke: XCTestCase {
         element("Help", app).tap()
         let coordinates = app.descendants(matching: .any).matching(identifier: "coordinates").firstMatch
         XCTAssertTrue(coordinates.waitForExistence(timeout: 20))
+        // Coordinates first; formats only when asked for.
+        XCTAssertFalse(app.buttons["UTM"].exists)
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Test version")).firstMatch.exists, "Test builds must warn that 911 is real")
+        capture("ios-help", app)
+        scrollTo(app.buttons["Change coordinate format"], app)
+        app.buttons["Change coordinate format"].tap()
         app.buttons["DD"].tap()
         XCTAssertTrue(coordinates.label.contains("47.42537"), coordinates.label)
         capture("ios-emergency-dd", app)
@@ -159,46 +145,70 @@ final class TrailSafeSmoke: XCTestCase {
         XCTAssertFalse(app.buttons["Practice Emergency Mode"].exists)
     }
 
+    func testNewPlanAsksThreeQuestions() {
+        let app = launch()
+        element("Plan", app).tap()
+        app.buttons["New Trip Plan"].tap()
+        XCTAssertTrue(app.staticTexts["Where are you going?"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["When will you be back?"].exists)
+        XCTAssertTrue(app.staticTexts["Who should we text?"].exists)
+        XCTAssertEqual(app.textFields.count, 3, "Only place, name and phone are typed")
+        XCTAssertFalse(app.buttons["Leaving day"].exists)
+        capture("ios-plan-new", app)
+        enter("Smoke new hike", in: app.textFields["Trail or place"], app)
+        scrollTo(app.buttons["Tomorrow"], app)
+        app.buttons["Tomorrow"].tap()
+        XCTAssertTrue(app.staticTexts["Leaving time"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["8:00 AM"].exists)
+        app.buttons["4 PM"].tap()
+        XCTAssertTrue(app.buttons["4:00 PM"].waitForExistence(timeout: 10))
+        capture("ios-plan-tomorrow", app)
+        // Save without texting. Never tap the text button in a native smoke test.
+        scrollTo(app.buttons["Save for later"], app)
+        app.buttons["Save for later"].tap()
+        XCTAssertTrue(app.buttons["Change plan"].waitForExistence(timeout: 10))
+        capture("ios-plan-view", app)
+        element("Plan", app).tap()
+        XCTAssertTrue(app.staticTexts["Not sent yet"].waitForExistence(timeout: 10))
+    }
+
     func testUnsavedPlanNavigationAndDurableSave() {
         let app = launch()
         openCurrentEditor(app)
-        let title = app.textFields["Trip title / destination"]
+        let title = app.textFields["Trail or place"]
         enter("Smoke current hike UNSAVED", in: title, app)
         element("Guide", app).tap()
         XCTAssertTrue(app.buttons["Keep editing"].waitForExistence(timeout: 10))
         capture("ios-plan-unsaved-tab-guard", app)
         app.buttons["Keep editing"].tap()
-        XCTAssertTrue(app.staticTexts["Edit Trip Plan"].waitForExistence(timeout: 10))
         XCTAssertEqual(title.value as? String, "Smoke current hike UNSAVED")
-        for destination in ["Home", "About"] {
-            app.buttons[destination].tap()
-            XCTAssertTrue(app.buttons["Keep editing"].waitForExistence(timeout: 10))
-            capture("ios-plan-unsaved-\(destination.lowercased())-guard", app)
-            app.buttons["Keep editing"].tap()
-            XCTAssertEqual(title.value as? String, "Smoke current hike UNSAVED")
-        }
-
+        // Help never waits on a question.
+        element("Help", app).tap()
+        XCTAssertTrue(app.staticTexts["Need Help?"].waitForExistence(timeout: 10))
+        XCTAssertFalse(app.buttons["Keep editing"].exists)
+        app.buttons["Back"].tap()
+        XCTAssertTrue(title.waitForExistence(timeout: 10))
+        XCTAssertEqual(title.value as? String, "Smoke current hike UNSAVED")
         app.buttons["Back"].tap()
         XCTAssertTrue(app.buttons["Discard changes"].waitForExistence(timeout: 10))
-        capture("ios-plan-unsaved-back-guard", app)
         app.buttons["Discard changes"].tap()
-        XCTAssertTrue(app.staticTexts["TrailSafe"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["View trip plan"].waitForExistence(timeout: 10))
         openCurrentEditor(app)
         XCTAssertEqual(title.value as? String, "Smoke current hike")
-        enter("Simulator saved hiker", in: app.textFields["Your name"], app)
-        scrollTo(app.buttons["Save Changes"], app)
-        app.buttons["Save Changes"].tap()
-        XCTAssertTrue(app.staticTexts["Your plan, ready to share"].waitForExistence(timeout: 10))
-        element("Plan", app).tap()
-        XCTAssertTrue(app.staticTexts["Current, upcoming and past trip plans"].waitForExistence(timeout: 10))
+        enter("Smoke current hike saved", in: title, app)
+        scrollTo(app.buttons["Save without texting"], app)
+        app.buttons["Save without texting"].tap()
+        XCTAssertTrue(app.buttons["Change plan"].waitForExistence(timeout: 10))
+        element("Prepare", app).tap()
         XCTAssertFalse(app.buttons["Keep editing"].exists, "Durably saved edits must not warn on navigation")
-        element("Home", app).tap()
-        openCurrentEditor(app)
-        XCTAssertEqual(app.textFields["Your name"].value as? String, "Simulator saved hiker")
-        app.buttons["Back"].tap()
-        XCTAssertTrue(app.staticTexts["TrailSafe"].waitForExistence(timeout: 10))
-        XCTAssertFalse(app.buttons["Keep editing"].exists)
+        XCTAssertTrue(app.staticTexts["Smoke current hike saved"].waitForExistence(timeout: 10))
         capture("ios-plan-saved-navigation", app)
+        // Leave the fixture as the other tests expect it.
+        openCurrentEditor(app)
+        enter("Smoke current hike", in: title, app)
+        scrollTo(app.buttons["Save without texting"], app)
+        app.buttons["Save without texting"].tap()
+        XCTAssertTrue(app.buttons["Change plan"].waitForExistence(timeout: 10))
     }
 
     func testUnsavedProfileNavigationAndDurableSave() {
@@ -207,97 +217,58 @@ final class TrailSafeSmoke: XCTestCase {
         let name = app.textFields["Your name"]
         let original = name.value as? String ?? ""
         enter("Simulator unsaved profile", in: name, app)
-        element("Home", app).tap()
+        element("Prepare", app).tap()
         XCTAssertTrue(app.buttons["Keep editing"].waitForExistence(timeout: 10))
-        capture("ios-profile-unsaved-home-guard", app)
-        app.buttons["Keep editing"].tap()
-        XCTAssertTrue(app.staticTexts["My Profile"].waitForExistence(timeout: 10))
-        XCTAssertEqual(name.value as? String, "Simulator unsaved profile")
-        app.buttons["About"].tap()
-        XCTAssertTrue(app.buttons["Keep editing"].waitForExistence(timeout: 10))
-        capture("ios-profile-unsaved-about-guard", app)
         app.buttons["Keep editing"].tap()
         XCTAssertEqual(name.value as? String, "Simulator unsaved profile")
         app.buttons["Back"].tap()
         XCTAssertTrue(app.buttons["Discard changes"].waitForExistence(timeout: 10))
-        capture("ios-profile-unsaved-back-guard", app)
         app.buttons["Discard changes"].tap()
-        XCTAssertTrue(app.staticTexts["Current, upcoming and past trip plans"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["Trip Plans"].waitForExistence(timeout: 10))
         openProfile(app)
         XCTAssertEqual(name.value as? String, original)
         enter("Simulator saved profile", in: name, app)
-        scrollTo(app.buttons["Save Profile"], app)
-        app.buttons["Save Profile"].tap()
-        XCTAssertTrue(app.staticTexts["Profile saved on this device"].waitForExistence(timeout: 10))
-        element("Home", app).tap()
-        XCTAssertTrue(app.staticTexts["TrailSafe"].waitForExistence(timeout: 10))
+        scrollTo(app.buttons["Save my details"], app)
+        app.buttons["Save my details"].tap()
+        XCTAssertTrue(app.staticTexts["Saved on this phone"].waitForExistence(timeout: 10))
+        element("Prepare", app).tap()
         XCTAssertFalse(app.buttons["Keep editing"].exists, "Saved profile must not warn on navigation")
         openProfile(app)
         XCTAssertEqual(name.value as? String, "Simulator saved profile")
-        app.buttons["Back"].tap()
-        XCTAssertTrue(app.staticTexts["Current, upcoming and past trip plans"].waitForExistence(timeout: 10))
-        XCTAssertFalse(app.buttons["Keep editing"].exists)
         capture("ios-profile-saved-navigation", app)
     }
 
-    func testTripDateShortcutsUseTripTimeZone() {
+    func testChecklistTicksExplainAndPersist() {
         let app = launch()
-        element("Plan", app).tap()
-        app.buttons["New Trip Plan"].tap()
-        XCTAssertTrue(app.staticTexts["New Trip Plan"].waitForExistence(timeout: 10))
-        let zone = "Pacific/Kiritimati"
-        enter(zone, in: app.textFields["Trip time zone"], app)
-        scrollTo(app.buttons["Today"], app)
-        app.buttons["Today"].tap()
-        let date = app.buttons.matching(NSPredicate(format: "label MATCHES %@", "[0-9]{4}-[0-9]{2}-[0-9]{2}")).firstMatch
-        XCTAssertEqual(date.label, dateString(Date(), in: zone))
-        app.buttons.matching(NSPredicate(format: "label == %@", "Tomorrow")).firstMatch.tap()
-        XCTAssertEqual(date.label, dateString(Date().addingTimeInterval(86400), in: zone))
-        let before = roundedStamp(in: zone)
-        app.buttons["Now"].tap()
-        let after = roundedStamp(in: zone)
-        XCTAssertTrue([before.date, after.date].contains(date.label))
-        let time = app.buttons.matching(NSPredicate(format: "label MATCHES %@", "[0-9]{2}:[0-9]{2}")).firstMatch
-        XCTAssertTrue([before.time, after.time].contains(time.label), "Now must use the trip zone, not the simulator zone")
-        capture("ios-trip-zoned-shortcuts", app)
-        element("Home", app).tap()
-        XCTAssertTrue(app.buttons["Discard changes"].waitForExistence(timeout: 10))
-        app.buttons["Discard changes"].tap()
-        XCTAssertTrue(app.staticTexts["TrailSafe"].waitForExistence(timeout: 10))
-    }
-
-    func testChecklistAssociatesOnFirstCheck() {
-        let app = launch()
-        element("Prepare", app).tap()
-        XCTAssertFalse(app.staticTexts["Checklist may be from a previous trip"].exists)
         let water = element("Water", app)
         scrollTo(water, app)
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "About Water")).firstMatch.tap()
+        XCTAssertTrue(app.staticTexts["Common mistake"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["Ten Essentials · 0 of 10"].exists, "Reading about an item must not tick it")
+        capture("ios-checklist-explained", app)
         water.tap()
-        let progress = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "1/10")).firstMatch
+        let progress = app.staticTexts["Ten Essentials · 1 of 10"]
         XCTAssertTrue(progress.waitForExistence(timeout: 10))
-        XCTAssertFalse(app.staticTexts["Checklist may be from a previous trip"].exists, "First check must associate with the current trip")
-        capture("ios-checklist-first-check", app)
+        XCTAssertFalse(app.staticTexts["Packing for a new trip?"].exists, "First check must associate with the live trip")
         app.terminate()
         app.launch()
-        XCTAssertTrue(element("Prepare", app).waitForExistence(timeout: 20))
-        element("Prepare", app).tap()
-        XCTAssertTrue(progress.waitForExistence(timeout: 10))
-        XCTAssertFalse(app.staticTexts["Checklist may be from a previous trip"].exists, "Checklist association must persist across launch")
-        capture("ios-checklist-persisted-association", app)
+        XCTAssertTrue(progress.waitForExistence(timeout: 20))
+        XCTAssertFalse(app.staticTexts["Packing for a new trip?"].exists, "Checklist association must persist across launch")
+        element("Water", app).tap()
+        XCTAssertTrue(app.staticTexts["Ten Essentials · 0 of 10"].waitForExistence(timeout: 10))
     }
 
     private func openCurrentEditor(_ app: XCUIApplication) {
-        XCTAssertTrue(app.buttons["Open current trip"].waitForExistence(timeout: 10))
-        app.buttons["Open current trip"].tap()
-        scrollTo(app.buttons["Edit Details"], app)
-        app.buttons["Edit Details"].tap()
-        XCTAssertTrue(app.textFields["Trip title / destination"].waitForExistence(timeout: 10))
-        XCTAssertTrue(app.textFields["Trip title / destination"].isHittable, "Edit must open at the top of the form")
-        capture("ios-plan-editor-opens-at-top", app)
+        XCTAssertTrue(app.buttons["View trip plan"].waitForExistence(timeout: 10))
+        app.buttons["View trip plan"].tap()
+        XCTAssertTrue(app.buttons["Change plan"].waitForExistence(timeout: 10))
+        app.buttons["Change plan"].tap()
+        XCTAssertTrue(app.textFields["Trail or place"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.textFields["Trail or place"].isHittable, "Edit must open at the top of the form")
     }
     private func openProfile(_ app: XCUIApplication) {
-        if !app.staticTexts["Current, upcoming and past trip plans"].exists { element("Plan", app).tap() }
-        let profile = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "My reusable profile")).firstMatch
+        if !app.staticTexts["Trip Plans"].exists { element("Plan", app).tap() }
+        let profile = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "My details")).firstMatch
         scrollTo(profile, app)
         profile.tap()
         XCTAssertTrue(app.textFields["Your name"].waitForExistence(timeout: 10))
@@ -314,32 +285,14 @@ final class TrailSafeSmoke: XCTestCase {
         field.typeText("\n")
         XCTAssertEqual(field.value as? String, value)
     }
-    private func dateString(_ date: Date, in zone: String) -> String {
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.timeZone = TimeZone(identifier: zone)
-        formatter.dateFormat = "yyyy-MM-dd"
-        return formatter.string(from: date)
-    }
-    private func roundedStamp(in zone: String) -> (date: String, time: String) {
-        let rounded = Date(timeIntervalSince1970: ceil(Date().timeIntervalSince1970 / 300) * 300)
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.timeZone = TimeZone(identifier: zone)
-        formatter.dateFormat = "HH:mm"
-        return (dateString(rounded, in: zone), formatter.string(from: rounded))
-    }
-
     private func launch() -> XCUIApplication {
         let app = XCUIApplication(bundleIdentifier: "org.adventureleader.trailsafe")
         app.launch()
-        XCTAssertTrue(app.buttons["Home"].waitForExistence(timeout: 20))
-        app.buttons["Home"].tap()
-        XCTAssertTrue(app.staticTexts["TrailSafe"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["Prepare"].firstMatch.waitForExistence(timeout: 20))
         return app
     }
     private func assertBottomDestinations(_ app: XCUIApplication) {
-        let labels = ["Plan", "Prepare", "Help", "Guide", "Tools"]
+        let labels = ["Prepare", "Plan", "Help", "Guide", "Tools"]
         let baseline = app.otherElements.matching(NSPredicate(format: "label == %@", "Plan")).firstMatch.frame.minY
         XCTAssertGreaterThan(baseline, app.frame.height * 0.75, "Plan belongs in the bottom bar")
         for label in labels {
@@ -349,21 +302,15 @@ final class TrailSafeSmoke: XCTestCase {
             XCTAssertEqual(tab.frame.minY, baseline, accuracy: 2, "Tabs must share the bottom bar")
         }
         XCTAssertFalse(element("Trips", app).exists)
-        XCTAssertLessThan(app.buttons["Home"].frame.maxY, baseline, "Home belongs in the header")
+        XCTAssertFalse(app.buttons["Home"].exists)
     }
     private func assertHeaderNavigation(_ title: String, _ app: XCUIApplication) {
-        let home = app.buttons["Home"]
         let about = app.buttons["About"]
         let heading = app.staticTexts[title].firstMatch
-        XCTAssertTrue(home.isHittable)
         XCTAssertTrue(about.isHittable)
-        for button in [home, about] {
-            XCTAssertGreaterThanOrEqual(button.frame.width, 44)
-            XCTAssertGreaterThanOrEqual(button.frame.height, 44)
-        }
-        XCTAssertLessThanOrEqual(home.frame.maxX, heading.frame.minX)
+        XCTAssertGreaterThanOrEqual(about.frame.width, 44)
+        XCTAssertGreaterThanOrEqual(about.frame.height, 44)
         XCTAssertLessThanOrEqual(heading.frame.maxX, about.frame.minX)
-        XCTAssertEqual(home.frame.midY, about.frame.midY, accuracy: 2)
     }
     private func element(_ label: String, _ app: XCUIApplication) -> XCUIElement {
         app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", label)).firstMatch

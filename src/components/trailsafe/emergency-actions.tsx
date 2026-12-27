@@ -1,5 +1,4 @@
 import { View } from "react-native";
-import { router } from "expo-router";
 import { LocateFixed, MessageSquare, Phone } from "./icons";
 import { useApp } from "@/state/app";
 import { useLocation } from "@/hooks/use-location";
@@ -12,7 +11,7 @@ export function EmergencyActions({
   compact?: boolean;
 }) {
   const { s } = useThemeStyles();
-  const { emergency, navigate } = useApp();
+  const { emergency, openHelp } = useApp();
   const { fix, status } = useLocation();
   return (
     <View style={{ gap: 6 }}>
@@ -41,7 +40,7 @@ export function EmergencyActions({
               label="Location"
               small
               icon={LocateFixed}
-              onPress={() => navigate(() => router.navigate("/emergency"))}
+              onPress={openHelp}
             />
           </View>
         )}
@@ -49,10 +48,12 @@ export function EmergencyActions({
       {compact && (
         <Note>
           {fix
-            ? `GPS ready (${fix.latitude.toFixed(5)}°, ${fix.longitude.toFixed(5)}°)`
-            : status === "locating" || status === "idle"
-              ? "Acquiring GPS… Wait a moment before tapping Text 911 to include coordinates."
-              : "GPS unavailable — Text 911 will prompt you to describe your trailhead and route."}
+            ? "Text 911 will include your GPS location."
+            : status === "denied" ||
+                status === "disabled" ||
+                status === "unavailable"
+              ? "Your location isn’t available. Text 911 will ask you to name your trail."
+              : "Text 911 will add your GPS location."}
         </Note>
       )}
     </View>

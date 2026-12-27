@@ -12,10 +12,10 @@ import {
 } from "@/components/trailsafe/ui";
 import { useApp } from "@/state/app";
 import { useStore } from "@/state/store";
-import { buildEmergencyDraft } from "@/lib/emergency";
+import { NO_SITUATION, buildEmergencyDraft } from "@/lib/emergency";
 
 export default function EmergencyMessage() {
-  const { situation = "Describe what happened", kind: initialKind } =
+  const { situation = NO_SITUATION, kind: initialKind } =
     useLocalSearchParams<{
       situation?: string;
       kind?: "here" | "elsewhere";
@@ -41,14 +41,13 @@ export default function EmergencyMessage() {
     buildEmergencyDraft(
       location.fix,
       situation,
-      undefined,
       data.profile.travelerPhone,
       kind ?? "elsewhere",
     );
   return (
     <Screen
       title="Text 911"
-      subtitle="Choose the emergency location, then review your message"
+      subtitle="Check the message, then send it from Messages"
       back
     >
       <T>Where is help needed?</T>
@@ -81,8 +80,8 @@ export default function EmergencyMessage() {
             multiline
           />
           <Note>
-            Fill in unknown details. For someone elsewhere, provide their last
-            known location and time seen; your GPS is omitted.
+            Replace anything in [brackets]. For someone elsewhere, give their
+            last known location, not yours. Your GPS is left out.
           </Note>
           <Button
             label={busy ? "Opening…" : "Open Messages to 911"}
@@ -101,9 +100,9 @@ export default function EmergencyMessage() {
         </>
       )}
       <Note>
-        You must send the message in Messages. TrailSafe cannot verify sending
-        or delivery. Call if you can; text if you cannot. If a text bounces
-        back, try another emergency communication method.
+        You still have to tap Send in Messages, and TrailSafe can’t tell whether
+        it was delivered. Call if you can. If a text bounces back, it did not
+        reach 911.
       </Note>
     </Screen>
   );

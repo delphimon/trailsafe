@@ -66,18 +66,24 @@ test("computeTripReminderIntents schedules both return and overdue reminders whe
   const returnIntent = intents.find((i) => i.type === "return");
   assert.ok(returnIntent);
   assert.equal(returnIntent.planId, samplePlan.id);
-  assert.equal(returnIntent.title, "Expected Return Time");
+  assert.equal(returnIntent.title, "Back from Gothic Basin Day Hike?");
   // 17:00 PDT is 00:00 UTC on 2026-10-11
-  assert.equal(returnIntent.triggerDate.toISOString(), "2026-10-11T00:00:00.000Z");
-  assert.match(returnIntent.body, /text your contact/);
+  assert.equal(
+    returnIntent.triggerDate.toISOString(),
+    "2026-10-11T00:00:00.000Z",
+  );
+  assert.match(returnIntent.body, /text Emergency Contact/);
 
   const overdueIntent = intents.find((i) => i.type === "overdue");
   assert.ok(overdueIntent);
   assert.equal(overdueIntent.planId, samplePlan.id);
-  assert.equal(overdueIntent.title, "Trip Overdue");
+  assert.equal(overdueIntent.title, "Your check-in time has passed");
   // 20:00 PDT is 03:00 UTC on 2026-10-11
-  assert.equal(overdueIntent.triggerDate.toISOString(), "2026-10-11T03:00:00.000Z");
-  assert.match(overdueIntent.body, /contact your designated emergency contact/);
+  assert.equal(
+    overdueIntent.triggerDate.toISOString(),
+    "2026-10-11T03:00:00.000Z",
+  );
+  assert.match(overdueIntent.body, /tell Emergency Contact now/);
 });
 
 test("computeTripReminderIntents drops past triggers and preserves remaining future triggers", () => {
@@ -87,7 +93,10 @@ test("computeTripReminderIntents drops past triggers and preserves remaining fut
 
   assert.equal(intents.length, 1);
   assert.equal(intents[0].type, "overdue");
-  assert.equal(intents[0].triggerDate.toISOString(), "2026-10-11T03:00:00.000Z");
+  assert.equal(
+    intents[0].triggerDate.toISOString(),
+    "2026-10-11T03:00:00.000Z",
+  );
 
   // Reference time: 2026-10-10 at 21:00 PDT (both have passed)
   const laterNow = new Date("2026-10-11T04:00:00Z").getTime();
@@ -108,9 +117,15 @@ test("computeTripReminderIntents accurately respects daylight saving and non-loc
 
   assert.equal(intents.length, 2);
   // 17:00 EDT (UTC-4) is 21:00 UTC
-  assert.equal(intents[0].triggerDate.toISOString(), "2026-10-10T21:00:00.000Z");
+  assert.equal(
+    intents[0].triggerDate.toISOString(),
+    "2026-10-10T21:00:00.000Z",
+  );
   // 20:00 EDT (UTC-4) is 00:00 UTC next day
-  assert.equal(intents[1].triggerDate.toISOString(), "2026-10-11T00:00:00.000Z");
+  assert.equal(
+    intents[1].triggerDate.toISOString(),
+    "2026-10-11T00:00:00.000Z",
+  );
 });
 
 test("isOverdue correctly evaluates check-in deadlines without false alarms", () => {

@@ -1,79 +1,263 @@
 {
   "ESSENTIALS": [
-    [
-      "Water",
-      "Bring enough water for your route and conditions, plus extra for a delay. Plan where to refill and carry a suitable treatment method."
-    ],
-    [
-      "Navigation",
-      "A map, compass, or downloaded offline maps still work when your phone has no signal or battery."
-    ],
-    [
-      "Insulation",
-      "Cascade weather can shift fast — an extra layer keeps a cold snap from becoming hypothermia."
-    ],
-    [
-      "Headlamp",
-      "Carry a dedicated headlamp, not just your phone flashlight. Fading daylight shouldn't force you to burn phone battery."
-    ],
-    [
-      "Fire starter",
-      "Waterproof matches or lighter plus tinder. A reliable way to start a fire or heat water if you're out longer than planned."
-    ],
-    [
-      "Food",
-      "Bring food for the trip and extra for an unexpected delay."
-    ],
-    [
-      "Repair kit",
-      "Basic tools and tape fix the small gear failures that turn into big delays."
-    ],
-    [
-      "Sun protection",
-      "Sunburn and glare add up fast at elevation and on snow."
-    ],
-    [
-      "Emergency shelter",
-      "A bivy sack or space blanket weighs ounces and can get you through a night you didn't plan for."
-    ],
-    [
-      "First aid",
-      "Basic supplies let you manage a minor injury before it becomes a reason to call for help."
-    ]
+    {
+      "id": "Water",
+      "name": "Water",
+      "short": "Enough to drink, plus a way to treat more.",
+      "counts": "Bottles or a hydration bladder, and a filter, tablets or drops for streams and lakes.",
+      "amount": "About half a liter for each hour of hiking, more when it’s hot or steep. Carry extra in case you’re delayed.",
+      "mistake": "Counting on a stream that turns out to be dry, or drinking from it untreated."
+    },
+    {
+      "id": "Navigation",
+      "name": "Navigation",
+      "short": "A map that works with no signal.",
+      "counts": "A paper map and compass, or a trail map downloaded to your phone before you leave home. Best is both.",
+      "amount": "One map that covers the whole route and the area around it.",
+      "mistake": "Opening the map app at the trailhead and finding it needs a connection."
+    },
+    {
+      "id": "Insulation",
+      "name": "Insulation",
+      "short": "Warm layers for if you have to stop.",
+      "counts": "A fleece or puffy jacket, a rain jacket, a warm hat and gloves. Wool or synthetic, not cotton.",
+      "amount": "One more warm layer than you expect to need while moving.",
+      "mistake": "Leaving layers in the car because it’s warm at the trailhead. You cool down fast once you stop or get wet."
+    },
+    {
+      "id": "Headlamp",
+      "name": "Headlamp",
+      "short": "A real light, not just your phone.",
+      "counts": "A headlamp keeps your hands free. A flashlight is a fair second choice.",
+      "amount": "One for each person, with fresh or spare batteries.",
+      "mistake": "Using your phone as the light and draining the battery you need to call for help."
+    },
+    {
+      "id": "Fire starter",
+      "name": "Fire starter",
+      "short": "A way to make a fire in an emergency.",
+      "counts": "A lighter or waterproof matches, plus something that catches easily, such as fire cubes or cotton balls in petroleum jelly.",
+      "amount": "Two ways to make a flame, kept dry in a sealed bag.",
+      "mistake": "Bringing a lighter but nothing to light with it. Wet wood won’t catch from a flame alone. Follow local fire bans except in a true emergency."
+    },
+    {
+      "id": "Food",
+      "name": "Food",
+      "short": "Lunch and snacks, plus extra.",
+      "counts": "Food you can eat without cooking: nuts, bars, jerky, dried fruit.",
+      "amount": "What you plan to eat, plus an extra day’s worth.",
+      "mistake": "Packing exactly enough. A wrong turn or a sore ankle can add hours."
+    },
+    {
+      "id": "Repair kit",
+      "name": "Repair kit",
+      "short": "Small fixes for broken gear.",
+      "counts": "A small knife or multi-tool, strong tape, a few zip ties and some cord.",
+      "amount": "Enough to hold a boot sole, pack strap or pole together until you’re out.",
+      "mistake": "Carrying tools you’ve never used, or putting them in someone else’s pack."
+    },
+    {
+      "id": "Sun protection",
+      "name": "Sun protection",
+      "short": "Sunscreen, sunglasses and a hat.",
+      "counts": "Sunscreen of SPF 30 or more, sunglasses that block UV, lip balm and a brimmed hat.",
+      "amount": "Enough sunscreen to put on again every two hours.",
+      "mistake": "Skipping it on cloudy or snowy days. Snow reflects sunlight and can burn your eyes and skin."
+    },
+    {
+      "id": "Emergency shelter",
+      "name": "Emergency shelter",
+      "short": "Something to get inside if you’re stuck overnight.",
+      "counts": "An emergency bivy (a thin sleeping-bag-shaped sack), a space blanket or a light tarp.",
+      "amount": "One for each person. They weigh a few ounces.",
+      "mistake": "Leaving it behind on day hikes. Nobody plans to be stuck out overnight. This is for when it happens."
+    },
+    {
+      "id": "First aid",
+      "name": "First aid",
+      "short": "Supplies for blisters, cuts and sprains.",
+      "counts": "A small ready-made kit, plus blister pads and any medicine your group needs.",
+      "amount": "Enough for your group, with your own prescriptions for an extra day.",
+      "mistake": "Never opening the kit. Look through it at home so you know what’s there."
+    }
   ],
   "PHONE_CHECKLIST": [
-    "Phone fully charged before I leave",
-    "Portable battery pack carried",
-    "Dedicated headlamp or flashlight carried — not just my phone",
-    "Offline maps downloaded in my normal navigation app",
-    "A trusted person knows my plan",
-    "I know how my satellite messenger or PLB works, if I’m carrying one",
-    "My phone’s emergency features (Medical ID, Emergency SOS) are set up",
-    "I understand that little or no cellular service is normal in the backcountry"
+    {
+      "id": "Phone fully charged before I leave",
+      "name": "Phone fully charged",
+      "short": "Then switch to airplane mode on the trail to save battery."
+    },
+    {
+      "id": "Portable battery pack carried",
+      "name": "Battery pack and cable",
+      "short": "A small one recharges most phones once or twice. Keep it warm in winter."
+    },
+    {
+      "id": "Offline maps downloaded in my normal navigation app",
+      "name": "Trail map downloaded",
+      "short": "Open it in airplane mode at home to make sure it works."
+    },
+    {
+      "id": "A trusted person knows my plan",
+      "name": "Someone has my trip plan",
+      "short": "Use the Plan tab. It takes a minute."
+    },
+    {
+      "id": "My phone’s emergency features (Medical ID, Emergency SOS) are set up",
+      "name": "Emergency features set up",
+      "short": "On iPhone: fill in Medical ID in the Health app, and try the satellite demo in Settings, Emergency SOS."
+    },
+    {
+      "id": "I know how my satellite messenger or PLB works, if I’m carrying one",
+      "name": "Satellite messenger or beacon, if I have one",
+      "short": "Charged, subscribed, and I’ve practiced sending a message."
+    }
   ],
   "ADD_ONS": {
-    "day": {
-      "title": "Additional reminders",
-      "items": []
-    },
     "overnight": {
-      "title": "Overnight add-ons",
+      "title": "Staying overnight",
       "items": [
-        "Sleep system for expected conditions",
-        "Extra food",
-        "Water treatment",
-        "Any overnight medications"
+        {
+          "id": "Tent or shelter",
+          "name": "Tent or shelter",
+          "short": "Your home for the night, with all its parts.",
+          "counts": "A tent with its poles, stakes and rain cover, or a tarp you’ve pitched before.",
+          "amount": "Room for everyone, rated for the weather you expect.",
+          "mistake": "Setting it up for the first time in the dark. Practice at home and check for missing parts."
+        },
+        {
+          "id": "Sleep system for expected conditions",
+          "name": "Sleeping bag and pad",
+          "short": "Warm enough for the coldest hour of the night.",
+          "counts": "A sleeping bag or quilt and an insulated pad. The pad matters as much as the bag, because the ground takes your heat.",
+          "amount": "A bag rated about 10°F colder than the low you expect.",
+          "mistake": "Trusting the number on the bag. It’s often the temperature you’ll survive, not the one you’ll sleep at."
+        },
+        {
+          "id": "Stove and fuel",
+          "name": "Stove, fuel and pot",
+          "short": "For hot meals, and for boiling water if your filter fails.",
+          "counts": "A backpacking stove, enough fuel, a pot, a spoon and a lighter.",
+          "amount": "Test the stove at home. A small canister usually lasts one or two people a weekend.",
+          "mistake": "Cooking inside a tent. It can kill you with carbon monoxide or fire."
+        },
+        {
+          "id": "Extra food",
+          "name": "Meals for every day",
+          "short": "Plus an extra day, in case you’re late.",
+          "counts": "Light, high-calorie food: dried meals, oatmeal, nuts, cheese, tortillas.",
+          "amount": "Every meal you’ll eat on the trail, plus one extra day.",
+          "mistake": "Packing food that needs more water or fuel than you’ll have."
+        },
+        {
+          "id": "Food storage",
+          "name": "Bear-safe food storage",
+          "short": "Keeps bears, and smaller thieves, out of your food.",
+          "counts": "A bear canister, or a bag and rope to hang food. Some areas require a canister, so check the rules first.",
+          "amount": "Room for all food, trash, toothpaste and anything else that smells. Store it well away from your tent, 100 yards in bear country.",
+          "mistake": "Keeping snacks or toothpaste in the tent."
+        },
+        {
+          "id": "Water treatment",
+          "name": "Water treatment",
+          "short": "You can’t carry enough for two days, so plan to refill.",
+          "counts": "A filter, chemical tablets or drops, a UV pen, or boiling. Follow the product’s instructions.",
+          "amount": "One main method and a backup, such as tablets.",
+          "mistake": "Letting a wet filter freeze. It can break inside without showing it, so sleep with it in cold weather."
+        },
+        {
+          "id": "Dry sleep clothes",
+          "name": "Dry clothes for sleeping",
+          "short": "Saved for camp, never worn hiking.",
+          "counts": "A dry base layer, socks and a warm hat, in a waterproof bag.",
+          "amount": "One full set.",
+          "mistake": "Sleeping in damp hiking clothes, which keep you cold all night."
+        },
+        {
+          "id": "Toilet kit",
+          "name": "Toilet kit",
+          "short": "For going where there’s no toilet.",
+          "counts": "A small trowel, toilet paper, a sealed bag to carry used paper out, and hand sanitizer.",
+          "amount": "Dig 6 to 8 inches deep, at least 200 feet from water, trails and camp.",
+          "mistake": "Burying or burning toilet paper. Pack it out."
+        },
+        {
+          "id": "Any overnight medications",
+          "name": "Medicines",
+          "short": "Anything you take daily, plus allergy or rescue medicine.",
+          "counts": "Prescriptions, an inhaler, an epinephrine injector, pain relief.",
+          "amount": "Enough for the trip and one extra day, protected from freezing and heat.",
+          "mistake": "Keeping them all in one pack that could get separated from you."
+        }
       ]
     },
     "winter": {
-      "title": "Winter add-ons",
+      "title": "Snow and winter",
       "items": [
-        "Traction — microspikes or crampons",
-        "Insulating layers",
-        "Waterproof outer layers",
-        "Emergency shelter",
-        "Winter-capable communication",
-        "Avalanche gear — only in avalanche terrain, and only with training"
+        {
+          "id": "Traction — microspikes or crampons",
+          "name": "Traction for your boots",
+          "short": "Matched to the snow or ice you’ll be on.",
+          "counts": "Microspikes for packed snow and ice on gentle trails. Snowshoes for deep, soft snow. Crampons are for steep ice and need training.",
+          "amount": "One pair for each person that fits the boots you’re wearing.",
+          "mistake": "Taking microspikes onto a steep, icy slope. They won’t stop a slide. Turn around instead."
+        },
+        {
+          "id": "Insulating layers",
+          "name": "Extra warm layers",
+          "short": "More than you need while moving, for when you stop.",
+          "counts": "A thick puffy jacket, spare gloves and socks, a warm hat and a neck gaiter. No cotton.",
+          "amount": "One big warm jacket that fits over everything else, and two pairs of gloves.",
+          "mistake": "Hiking in all your layers and soaking them with sweat. Take one off before you get hot."
+        },
+        {
+          "id": "Waterproof outer layers",
+          "name": "Waterproof jacket and pants",
+          "short": "Wet snow soaks through ordinary clothes.",
+          "counts": "A waterproof shell, waterproof pants, insulated waterproof boots, and gaiters to keep snow out.",
+          "amount": "A full set for each person.",
+          "mistake": "Wearing jeans or running shoes. Once they’re wet, you can’t get warm."
+        },
+        {
+          "id": "Hot drink and food",
+          "name": "Hot drink and extra food",
+          "short": "Your body burns more to stay warm.",
+          "counts": "A vacuum flask with something hot and sweet, and snacks you can eat while they’re frozen.",
+          "amount": "More than on a summer hike. Keep bottles upside down or inside your jacket so they don’t freeze shut.",
+          "mistake": "Drinking less because it’s cold. You still get dehydrated."
+        },
+        {
+          "id": "Emergency shelter",
+          "name": "Warmer emergency shelter",
+          "short": "A winter night out is far more dangerous.",
+          "counts": "A bivy or small tarp, plus a foam pad to sit on so you’re off the snow.",
+          "amount": "Enough for everyone to get out of the wind.",
+          "mistake": "Relying on a thin space blanket alone."
+        },
+        {
+          "id": "Winter-capable communication",
+          "name": "Way to call for help in the cold",
+          "short": "Cold drains batteries fast.",
+          "counts": "A phone kept warm inside your jacket, a battery pack, and a satellite messenger or beacon if you have one.",
+          "amount": "At least one way to reach help that doesn’t need cell service, if you can.",
+          "mistake": "Carrying your phone in an outside pocket until it shuts off."
+        },
+        {
+          "id": "Avalanche forecast",
+          "name": "Avalanche forecast checked",
+          "short": "Snow on steep slopes can slide, even above a flat trail.",
+          "counts": "The forecast for your area at avalanche.org, or nwac.us in the Northwest. Read it the same day.",
+          "amount": "Check every time. If you don’t know whether your route crosses or passes under steep slopes, choose another.",
+          "mistake": "Assuming a popular summer trail is safe in winter. Many cross avalanche paths."
+        },
+        {
+          "id": "Avalanche gear — only in avalanche terrain, and only with training",
+          "name": "Avalanche gear, only if you’re trained",
+          "short": "For people going into avalanche terrain on purpose.",
+          "counts": "A transceiver, shovel and probe for every person, and a course in how to use them.",
+          "amount": "Not needed if you stay off and away from steep snow slopes.",
+          "mistake": "Thinking the gear makes you safe. It helps others dig you out; it doesn’t stop an avalanche."
+        }
       ]
     }
   },
@@ -346,21 +530,21 @@
       "blocks": [
         {
           "type": "paragraph",
-          "text": "The ten systems in the TrailSafe preparation checklist."
+          "text": "These are the same ten items as in your checklist on the Prepare tab. Tap an item there to see how much to bring."
         },
         {
           "type": "list",
           "items": [
-            "Hydration. Dehydration causes fatigue and poor decisions before you even feel thirsty.",
-            "Navigation. A map, compass, or downloaded offline maps still work when your phone has no signal or battery.",
-            "Insulation. Cascade weather can shift fast — an extra layer keeps a cold snap from becoming hypothermia.",
-            "Illumination. A dedicated headlamp means fading daylight doesn’t force you to burn your phone battery.",
-            "Combustion. A reliable way to start a fire or heat water matters if you end up out longer than planned.",
-            "Nutrition. Carry food for the trip and extra for an unexpected delay.",
-            "Repair kit. Basic tools and tape fix the small gear failures that turn into big delays.",
-            "Sun protection. Sunburn and glare add up fast at elevation and on snow.",
-            "Shelter. An emergency bivy or space blanket can get you through a night you didn’t plan for.",
-            "First aid. Basic supplies let you manage a minor injury before it becomes a reason to call for help."
+            "Water. Enough to drink, plus a way to treat more. Bottles or a hydration bladder, and a filter, tablets or drops for streams and lakes.",
+            "Navigation. A map that works with no signal. A paper map and compass, or a trail map downloaded to your phone before you leave home. Best is both.",
+            "Insulation. Warm layers for if you have to stop. A fleece or puffy jacket, a rain jacket, a warm hat and gloves. Wool or synthetic, not cotton.",
+            "Headlamp. A real light, not just your phone. A headlamp keeps your hands free. A flashlight is a fair second choice.",
+            "Fire starter. A way to make a fire in an emergency. A lighter or waterproof matches, plus something that catches easily, such as fire cubes or cotton balls in petroleum jelly.",
+            "Food. Lunch and snacks, plus extra. Food you can eat without cooking: nuts, bars, jerky, dried fruit.",
+            "Repair kit. Small fixes for broken gear. A small knife or multi-tool, strong tape, a few zip ties and some cord.",
+            "Sun protection. Sunscreen, sunglasses and a hat. Sunscreen of SPF 30 or more, sunglasses that block UV, lip balm and a brimmed hat.",
+            "Emergency shelter. Something to get inside if you’re stuck overnight. An emergency bivy (a thin sleeping-bag-shaped sack), a space blanket or a light tarp.",
+            "First aid. Supplies for blisters, cuts and sprains. A small ready-made kit, plus blister pads and any medicine your group needs."
           ]
         },
         {
@@ -369,7 +553,7 @@
         }
       ],
       "id": "ten-essentials",
-      "contentVersion": "2.0.0",
+      "contentVersion": "2026.12.26",
       "sources": [
         "https://kingcountysar.org/wilderness-safety/",
         "https://kingcountysar.org/when-how-to-call-for-help/",

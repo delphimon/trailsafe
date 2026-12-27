@@ -12,12 +12,12 @@ import { useApp } from "@/state/app";
 import { Button, useThemeStyles, fonts, T } from "./ui";
 export function BottomBar() {
   const { C } = useThemeStyles();
-  const { navigate } = useApp();
+  const { navigate, openHelp } = useApp();
   const path = usePathname(),
     insets = useSafeAreaInsets();
   const tabs = [
-    { label: "Plan", path: "/plans" as const, icon: Backpack },
     { label: "Prepare", path: "/prepare" as const, icon: ClipboardList },
+    { label: "Plan", path: "/plans" as const, icon: Backpack },
     { label: "Help", path: "/emergency" as const, icon: Siren },
     { label: "Guide", path: "/guide" as const, icon: BookOpen },
     { label: "Tools", path: "/tools" as const, icon: Compass },
@@ -33,7 +33,9 @@ export function BottomBar() {
           ? "/tools"
           : path.startsWith("/emergency")
             ? "/emergency"
-            : path;
+            : path === "/"
+              ? "/prepare"
+              : path;
   return (
     <View
       accessibilityRole="tablist"
@@ -62,7 +64,11 @@ export function BottomBar() {
             accessibilityLabel={tab.label}
             accessibilityState={{ selected }}
             aria-selected={selected}
-            onPress={() => navigate(() => router.navigate(tab.path))}
+            onPress={() =>
+              tab.path === "/emergency"
+                ? openHelp()
+                : navigate(() => router.navigate(tab.path))
+            }
             style={({ pressed }) => ({
               flex: 1,
               minHeight: 56,
@@ -78,7 +84,7 @@ export function BottomBar() {
           >
             <tab.icon
               size={24}
-              color={tab.path === "/emergency" ? C.orange : color}
+              color={tab.path === "/emergency" ? C.orangeDark : color}
             />
             <T
               style={{

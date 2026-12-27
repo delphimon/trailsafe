@@ -23,7 +23,10 @@ test("crash diagnostics policy allows Bugsnag in development, preview, and testf
   assert.equal(shouldInitializeCrashDiagnostics("development", "ios"), true);
   assert.equal(shouldInitializeCrashDiagnostics("testflight", "ios"), true);
   assert.equal(shouldInitializeCrashDiagnostics("preview", "ios"), true);
-  assert.equal(shouldInitializeCrashDiagnostics("development", "android"), true);
+  assert.equal(
+    shouldInitializeCrashDiagnostics("development", "android"),
+    true,
+  );
 });
 
 test("crash diagnostics policy strictly forbids Bugsnag on web platform", () => {

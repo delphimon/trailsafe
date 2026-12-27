@@ -28,6 +28,7 @@ import { Fix, validCoordinates } from "@/lib/coordinates";
 /** Current operational state of the location service. */
 export type LocationStatus =
   | "idle" // Location watching has not been requested
+  | "ask" // Allowed to look, but the person has not been asked for permission yet
   | "locating" // Acquiring satellite lock or querying provider
   | "located" // Valid, fresh GPS fix received
   | "denied" // Location permission rejected by user or system
@@ -38,9 +39,14 @@ export type LocationStatus =
  * React hook that manages automatic GPS tracking while an emergency or map surface is visible.
  *
  * @param enabled True to begin active location acquisition; false to stop and release hardware.
+ * @param mayAsk True when the person has done something that needs their location. Otherwise the
+ *   system permission prompt is held back and the status becomes "ask".
  * @returns Object containing the latest in-memory `fix` and current lifecycle `status`.
  */
-export function useAutomaticLocation(enabled: boolean): {
+export function useAutomaticLocation(
+  enabled: boolean,
+  mayAsk = true,
+): {
   fix: Fix | null;
   status: LocationStatus;
   reducedAccuracy: boolean;
@@ -127,6 +133,10 @@ export function useAutomaticLocation(enabled: boolean): {
             setStatus("denied");
             return;
           }
+          if (permission?.state === "prompt" && !mayAsk) {
+            setStatus("ask");
+            return;
+          }
           timeout = setTimeout(unavailable, 15000);
           const watchId = navigator.geolocation.watchPosition(
             (pos) => receive(pos),
@@ -154,6 +164,10 @@ export function useAutomaticLocation(enabled: boolean): {
         }
         let permission = await Location.getForegroundPermissionsAsync();
         if (cancelled) return;
+        if (permission.status === "undetermined" && !mayAsk) {
+          setStatus("ask");
+          return;
+        }
         if (permission.status === "undetermined")
           permission = await Location.requestForegroundPermissionsAsync();
 
@@ -181,7 +195,7 @@ export function useAutomaticLocation(enabled: boolean): {
 
         subscription = await Location.watchPositionAsync(
           {
-            accuracy: Location.Accuracy.High,
+            accuracy: Location.Accuracy.Highest,
             timeInterval: 5000,
             distanceInterval: 0,
           },
@@ -200,7 +214,7 @@ export function useAutomaticLocation(enabled: boolean): {
       clearTimeout(timeout);
       clearTimeout(recovery);
     };
-  }, [enabled, active, retry]);
+  }, [enabled, active, retry, mayAsk]);
   return { fix, status, reducedAccuracy };
 }
 
@@ -208,21 +222,33 @@ type LocationContextType = {
   fix: Fix | null;
   status: LocationStatus;
   reducedAccuracy: boolean;
-  requestLocation: () => () => void;
+  /**
+   * Uses GPS until the returned function is called. With `ask: false`, a phone that hasn't been
+   * asked for permission isn't prompted; the status becomes "ask" so the screen can offer a button.
+   */
+  requestLocation: (options?: { ask?: boolean }) => () => void;
 };
 
 const LocationContext = createContext<LocationContextType | null>(null);
 
 export function LocationProvider({ children }: { children: React.ReactNode }) {
   const [requests, setRequests] = useState(0);
+  const [asking, setAsking] = useState(0);
   const enabled = requests > 0;
 
   // The existing hook handles the watch automatically when enabled is true
-  const { fix, status, reducedAccuracy } = useAutomaticLocation(enabled);
+  const { fix, status, reducedAccuracy } = useAutomaticLocation(
+    enabled,
+    asking > 0,
+  );
 
-  const requestLocation = useCallback(() => {
+  const requestLocation = useCallback(({ ask = true } = {}) => {
     setRequests((n) => n + 1);
-    return () => setRequests((n) => Math.max(0, n - 1));
+    if (ask) setAsking((n) => n + 1);
+    return () => {
+      setRequests((n) => Math.max(0, n - 1));
+      if (ask) setAsking((n) => Math.max(0, n - 1));
+    };
   }, []);
 
   const value = useMemo(

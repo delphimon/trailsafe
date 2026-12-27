@@ -1,6 +1,6 @@
 import { useCallback, useState } from "react";
 import { View } from "react-native";
-import { Compass } from "@/components/trailsafe/icons";
+import { Compass, LocateFixed } from "@/components/trailsafe/icons";
 import { useRouter, useFocusEffect, useLocalSearchParams } from "expo-router";
 import {
   Button,
@@ -50,6 +50,7 @@ export default function ToolsScreen() {
     : "daylight";
   const setTool = (next: Tool) => router.setParams({ tool: next });
   const [locationId, setLocationId] = useState("gps"),
+    [askGps, setAskGps] = useState(false),
     [changeLocation, setChangeLocation] = useState(false),
     [settings, setSettings] = useState(false),
     [details, setDetails] = useState(false);
@@ -67,13 +68,13 @@ export default function ToolsScreen() {
       const timer = setInterval(() => setNow(Date.now()), 30000);
       const release =
         locationId === "gps" && (tool === "daylight" || tool === "compass")
-          ? requestLocation()
+          ? requestLocation({ ask: askGps })
           : undefined;
       return () => {
         clearInterval(timer);
         release?.();
       };
-    }, [locationId, tool, requestLocation]),
+    }, [locationId, tool, askGps, requestLocation]),
   );
   const preset = WASHINGTON_REGION.trailheads.find((p) => p.id === locationId);
   const coords =
@@ -110,6 +111,10 @@ export default function ToolsScreen() {
           timeZone,
         })
       : "No event on this date";
+  const waitingLabel =
+    status === "ask" ? "Needs a location" : "Waiting for location";
+  // After dark, a time earlier today is no answer to "when will I need a headlamp?"
+  const darkNow = isToday && !!solar?.headlampNeededNow && !!solar.nextSunrise;
   const descent = loss === null ? gain : loss.trim() ? Number(loss) : NaN;
   const estimate =
     Number.isFinite(descent) && descent >= 0
@@ -132,6 +137,7 @@ export default function ToolsScreen() {
               selected={locationId === "gps"}
               onPress={() => {
                 setLocationId("gps");
+                setAskGps(true);
                 setChangeLocation(false);
               }}
             />
@@ -149,11 +155,22 @@ export default function ToolsScreen() {
           </View>
         </Card>
       )}
+      {!coords && status === "ask" && (
+        <View style={{ marginVertical: 10 }}>
+          <Button
+            label="Use my location"
+            icon={LocateFixed}
+            onPress={() => setAskGps(true)}
+          />
+        </View>
+      )}
       {!coords && (
         <Note>
           {status === "denied" || status === "disabled"
             ? "Location unavailable. Choose a trailhead with Change."
-            : "Finding your GPS location… You can also choose a trailhead."}
+            : status === "ask"
+              ? "Or choose a trailhead with Change."
+              : "Finding your GPS location… You can also choose a trailhead."}
         </Note>
       )}
       {warnings.map((w) => (
@@ -165,13 +182,11 @@ export default function ToolsScreen() {
   );
   return (
     <Screen title="Tools" subtitle="Useful answers, right at hand">
-      <View
-        accessibilityRole="tablist"
-        style={[s.flexRow, { marginBottom: 14 }]}
-      >
+      <View accessibilityRole="tablist" style={[s.wrap, { marginBottom: 14 }]}>
         {toolChoices.map((t) => (
-          <View key={t.id} style={{ flex: 1 }}>
+          <View key={t.id}>
             <Chip
+              tight
               label={t.label}
               selected={tool === t.id}
               onPress={() => {
@@ -198,7 +213,7 @@ export default function ToolsScreen() {
                 marginVertical: 8,
               }}
             >
-              {solar ? time(solar.forestDusk) : "Waiting for location"}
+              {!solar ? waitingLabel : darkNow ? "Now" : time(solar.forestDusk)}
             </T>
             <Note>
               {isToday ? "Today" : date} · {coords?.name ?? "GPS"} · {timeZone}
@@ -226,8 +241,8 @@ export default function ToolsScreen() {
               </T>
             )}
             <Note>
-              {isToday && solar?.headlampStatusHeadline
-                ? `${solar.headlampStatusHeadline}. Trees, terrain and weather can make it dark sooner.`
+              {darkNow
+                ? `It’s dark. The sun comes up at ${time(solar.nextSunrise)}.`
                 : "Have it ready by this time. Trees, terrain and weather can make it dark sooner."}
             </Note>
           </Card>
@@ -290,7 +305,7 @@ export default function ToolsScreen() {
               }}
             >
               {declination === null
-                ? "Waiting for location"
+                ? waitingLabel
                 : `${Math.abs(declination).toFixed(1)}° ${declination >= 0 ? "E" : "W"}`}
             </T>
             <T>

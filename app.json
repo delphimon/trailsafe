@@ -10,9 +10,9 @@
     "ios": {
       "supportsTablet": false,
       "infoPlist": {
-        "NSLocationWhenInUseUsageDescription": "TrailSafe shows your GPS coordinates so you can read or share them with emergency responders. Your location is not monitored or saved.",
+        "NSLocationWhenInUseUsageDescription": "TrailSafe shows where you are on the trail, so you can read or share your coordinates, and works out daylight and compass declination there. Your location is not tracked or saved.",
         "NSLocationTemporaryUsageDescriptionDictionary": {
-          "ExpoLocationFullAccuracy": "TrailSafe needs precise GPS coordinates so you can share an accurate location with 911 and search-and-rescue responders."
+          "ExpoLocationFullAccuracy": "Precise location lets TrailSafe show exactly where you are on the trail, instead of an area several miles wide."
         },
         "ITSAppUsesNonExemptEncryption": false
       },
@@ -77,8 +77,8 @@
       [
         "expo-location",
         {
-          "locationWhenInUsePermission": "TrailSafe shows your GPS coordinates so you can read or share them with emergency responders. Your location is not monitored or saved.",
-          "locationFullAccuracyPermission": "TrailSafe needs precise GPS coordinates so you can share an accurate location with 911 and search-and-rescue responders.",
+          "locationWhenInUsePermission": "TrailSafe shows where you are on the trail, so you can read or share your coordinates, and works out daylight and compass declination there. Your location is not tracked or saved.",
+          "locationFullAccuracyPermission": "Precise location lets TrailSafe show exactly where you are on the trail, instead of an area several miles wide.",
           "locationAlwaysPermission": false,
           "locationAlwaysAndWhenInUsePermission": false,
           "isIosBackgroundLocationEnabled": false,

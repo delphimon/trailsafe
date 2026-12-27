@@ -23,6 +23,7 @@ import {
   T,
   useThemeStyles,
 } from "@/components/trailsafe/ui";
+import { useReminderTaps } from "@/hooks/use-reminder-taps";
 import { indexGuideContent } from "@/lib/search-indexing";
 
 initializeDiagnostics();
@@ -54,6 +55,12 @@ export function ErrorBoundary({ error, retry }: ErrorBoundaryProps) {
       />
     </View>
   );
+}
+
+/** Mounted beside the navigator so that a tap that launched the app has somewhere to go. */
+function ReminderTaps() {
+  useReminderTaps();
+  return null;
 }
 
 export default function RootLayout() {
@@ -110,6 +117,7 @@ export default function RootLayout() {
                     animation: "none",
                   }}
                 />
+                <ReminderTaps />
                 <BottomBar />
                 <AppOverlays />
               </View>

@@ -112,8 +112,10 @@ export type TripPlan = {
   extraVehicles: string;
   /** Miscellaneous notes for rescuers. */
   notes: string;
-  /** Opts into local OS check-in reminders; overdue status is independent of this. */
+  /** Local OS check-in reminders; overdue status is independent of this. */
   remind: boolean;
+  /** Revision last handed to a share sheet or composer. Never proof of delivery. */
+  sharedRevision?: number;
 };
 
 /** Default empty profile values. */
@@ -211,25 +213,32 @@ export function roundedDateTimeInZone(timeZone: string, now = new Date()) {
  * @param profile Hiker profile to prefill from (defaults to emptyProfile).
  * @returns New draft TripPlan.
  */
-export function newPlan(profile: Profile = emptyProfile): TripPlan {
+export function newPlan(
+  profile: Profile = emptyProfile,
+  now = new Date(),
+): TripPlan {
+  const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const start = roundedDateTimeInZone(timeZone, now);
+  const date = start?.date ?? localDate(now);
   return {
     id: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`,
     status: "draft",
     revision: 1,
-    createdAt: Date.now(),
-    updatedAt: Date.now(),
+    createdAt: now.getTime(),
+    updatedAt: now.getTime(),
     title: "",
-    date: localDate(),
-    startTime: "",
-    returnDate: localDate(),
+    // Leaving now, alone, until the person says otherwise.
+    date,
+    startTime: start?.time ?? "",
+    returnDate: date,
     returnTime: "",
-    overdueDate: localDate(),
+    overdueDate: date,
     overdueTime: "",
-    timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+    timeZone,
     trailhead: "",
     route: "",
     backup: "",
-    partySize: "",
+    partySize: "1",
     travelerName: profile.travelerName,
     travelerPhone: profile.travelerPhone,
     trustedContactName: profile.defaultTrustedContactName,
@@ -246,8 +255,32 @@ export function newPlan(profile: Profile = emptyProfile): TripPlan {
     boots: "",
     extraVehicles: "",
     notes: "",
-    remind: false,
+    remind: true,
   };
+}
+
+/**
+ * Remembers who you are, your car and your contact the first time you enter them.
+ * Never replaces a detail that was already saved.
+ */
+export function rememberDetails(profile: Profile, plan: TripPlan): Profile {
+  const next = { ...profile };
+  if (!next.travelerName.trim()) next.travelerName = plan.travelerName.trim();
+  if (!next.travelerPhone.trim())
+    next.travelerPhone = plan.travelerPhone.trim();
+  // A contact or a car is one pair of details; never mix two people or two cars.
+  if (
+    !next.defaultTrustedContactName.trim() &&
+    !next.defaultTrustedContactPhone.trim()
+  ) {
+    next.defaultTrustedContactName = plan.trustedContactName.trim();
+    next.defaultTrustedContactPhone = plan.trustedContactPhone.trim();
+  }
+  if (!next.vehicle.trim() && !next.plate.trim()) {
+    next.vehicle = plan.vehicle.trim();
+    next.plate = plan.plate.trim();
+  }
+  return next;
 }
 
 /** Validates that a string is a legitimate calendar date in YYYY-MM-DD format. */
@@ -262,71 +295,217 @@ export const validTime = (s: string): boolean =>
   /^([01]\d|2[0-3]):[0-5]\d$/.test(normalizeTimeInput(s));
 
 /**
- * Validates plan data for generation and marking current.
+ * Validates a plan that someone else will rely on.
  *
- * Rules:
- * - Title, Trailhead, Route, Name, and Phone are required non-empty strings.
- * - Party size must be an integer >= 1.
- * - Time zone must be a valid IANA time zone identifier.
- * - Dates must be valid YYYY-MM-DD.
- * - Times must be valid HH:MM.
- * - Return datetime must be strictly after start datetime.
- * - Overdue datetime must be strictly after return datetime.
+ * Only three answers are required: where, when you'll be back, and who holds the plan.
+ * Everything else is optional, but anything entered has to make sense.
  *
- * @param p The TripPlan to validate.
- * @returns Array of validation error messages (empty if plan is valid).
+ * @returns Plain-language problems (empty if the plan is ready).
  */
 export function validatePlan(p: TripPlan): string[] {
   const errors: string[] = [];
-  for (const [label, value] of [
-    ["Trip title", p.title],
-    ["Trailhead", p.trailhead],
-    ["Planned route", p.route],
-    ["Your name", p.travelerName],
-    ["Your phone / contact method", p.travelerPhone],
-  ])
-    if (!value.trim()) errors.push(`${label} is required.`);
-  if (!/^\d+$/.test(p.partySize) || Number(p.partySize) < 1)
-    errors.push("Party size must be a whole number of at least 1.");
-  if (!isValidTimeZone(p.timeZone))
-    errors.push("Enter a valid IANA time zone (for example, America/Los_Angeles).");
-  if (![p.date, p.returnDate, p.overdueDate].every(validDate))
-    errors.push("Enter valid dates as YYYY-MM-DD.");
-  if (![p.startTime, p.returnTime, p.overdueTime].every(validTime))
-    errors.push("Enter times in 24-hour HH:MM format.");
+  if (!p.title.trim() && !p.trailhead.trim())
+    errors.push("Add where you’re going.");
   if (
-    !errors.some(
-      (e) =>
-        e.includes("dates") || e.includes("times") || e.includes("time zone"),
-    )
-  ) {
-    const zone = p.timeZone.trim();
+    p.partySize.trim() &&
+    (!/^\d+$/.test(p.partySize.trim()) || Number(p.partySize) < 1)
+  )
+    errors.push("Number of people must be 1 or more.");
+  const zone = p.timeZone.trim();
+  const zoneOk = isValidTimeZone(zone);
+  if (!zoneOk)
+    errors.push("Choose a valid time zone (for example, America/Los_Angeles).");
+  const startOk = validDate(p.date) && validTime(p.startTime);
+  const backOk = validDate(p.returnDate) && validTime(p.returnTime);
+  const overdueOk = validDate(p.overdueDate) && validTime(p.overdueTime);
+  if (!startOk) errors.push("Choose when you’re leaving.");
+  if (!backOk) errors.push("Choose when you’ll be back.");
+  else if (!overdueOk)
+    errors.push("Choose when your contact should start to worry.");
+  if (zoneOk && startOk && backOk && overdueOk) {
     const start = parseDateTimeInTimeZone(p.date, p.startTime, zone);
     const back = parseDateTimeInTimeZone(p.returnDate, p.returnTime, zone);
-    const overdue = parseDateTimeInTimeZone(
-      p.overdueDate,
-      p.overdueTime,
-      zone,
-    );
+    const overdue = parseDateTimeInTimeZone(p.overdueDate, p.overdueTime, zone);
     if (!start || !back || !overdue)
       errors.push(
-        "Choose valid, unambiguous times in the trip time zone. Daylight-saving transitions can skip or repeat an hour.",
+        "One of those times is skipped or repeated when the clocks change. Choose a time an hour or two earlier or later.",
       );
     if (start && back && back <= start)
       errors.push(
-        "Expected return must be after the start. Use the return date for overnight trips.",
+        `You’ll be back before you leave (${formatWhen(p.date, p.startTime)}). Choose a later return time or date.`,
       );
     if (back && overdue && overdue <= back)
-      errors.push("Choose an overdue time after expected return.");
+      errors.push(
+        "The time your contact should worry must be after you expect to be back.",
+      );
   }
-  if (p.status === "current") {
-    if (!p.trustedContactName.trim())
-      errors.push("Trusted contact name is required for a Current plan");
-    if (!p.trustedContactPhone.trim())
-      errors.push("Trusted contact phone is required for a Current plan");
-  }
+  if (
+    p.status === "current" &&
+    !p.trustedContactName.trim() &&
+    !p.trustedContactPhone.trim()
+  )
+    errors.push("Add who we should text.");
   return errors;
 }
+
+/** Validates a plan about to be handed to a contact, including that it isn't already over. */
+export function validateForSharing(p: TripPlan, now = new Date()): string[] {
+  const errors = validatePlan({ ...p, status: "current" });
+  if (errors.length) return errors;
+  const back = parseDateTimeInTimeZone(
+    p.returnDate,
+    p.returnTime,
+    p.timeZone.trim(),
+  );
+  return back && back <= now
+    ? ["That return time has already passed. Choose a later one."]
+    : [];
+}
+
+/** What to call the trip anywhere it is shown. */
+export const planName = (p: TripPlan) =>
+  p.title.trim() || p.trailhead.trim() || "Untitled trip";
+
+/** What to call the person holding the plan. */
+export const contactName = (p: TripPlan) =>
+  p.trustedContactName.trim() || p.trustedContactPhone.trim() || "your contact";
+
+// Some engines put a narrow no-break space before AM/PM, which turns a text into Unicode SMS.
+const plainSpaces = (text: string) => text.replace(/[\u202f\u00a0]/g, " ");
+
+/** "Sat, Dec 26" from a stored calendar date, without shifting it between zones. */
+export function formatDay(date: string): string {
+  if (!validDate(date)) return "";
+  return plainSpaces(
+    new Date(`${date}T12:00:00Z`).toLocaleDateString("en-US", {
+      weekday: "short",
+      month: "short",
+      day: "numeric",
+      timeZone: "UTC",
+    }),
+  );
+}
+
+/** "4:00 PM" from a stored 24-hour wall time. */
+export function formatClock(time: string): string {
+  if (!validTime(time)) return "";
+  const [h, m] = normalizeTimeInput(time).split(":").map(Number);
+  return `${h % 12 || 12}:${String(m).padStart(2, "0")} ${h < 12 ? "AM" : "PM"}`;
+}
+
+/** "Sat, Dec 26, 4:00 PM". Missing parts are left out. */
+export function formatWhen(date: string, time: string): string {
+  return [formatDay(date), formatClock(time)].filter(Boolean).join(", ");
+}
+
+/** "PST" for a moment in the trip's zone, or the zone's own name when there is no short one. */
+export function zoneLabel(p: TripPlan): string {
+  const zone = p.timeZone.trim();
+  const at =
+    parseDateTimeInTimeZone(p.overdueDate, p.overdueTime, zone) ??
+    parseDateTimeInTimeZone(p.date, "12:00", zone);
+  if (!at) return zone;
+  return (
+    new Intl.DateTimeFormat("en-US", { timeZone: zone, timeZoneName: "short" })
+      .formatToParts(at)
+      .find((part) => part.type === "timeZoneName")?.value || zone
+  );
+}
+
+/** Where a trip is right now, worked out from its times. Only shared ("current") trips are live. */
+export type TripPhase = "draft" | "upcoming" | "active" | "overdue" | "past";
+
+export function tripPhase(p: TripPlan, now = new Date()): TripPhase {
+  if (p.status === "completed") return "past";
+  if (p.status === "draft") {
+    const end = p.returnDate || p.date;
+    return end && end < localDate(now, p.timeZone) ? "past" : "draft";
+  }
+  if (isOverdue(p, now)) return "overdue";
+  const start = parseDateTimeInTimeZone(p.date, p.startTime, p.timeZone);
+  return start && start > now ? "upcoming" : "active";
+}
+
+/** The live trip that matters most now: overdue, then under way, then the next to start. */
+export function nextLiveTrip(
+  plans: TripPlan[],
+  now = new Date(),
+): TripPlan | undefined {
+  const rank = { overdue: 0, active: 1, upcoming: 2, draft: 3, past: 3 };
+  return plans
+    .filter((p) => p.status === "current")
+    .sort(
+      (a, b) =>
+        rank[tripPhase(a, now)] - rank[tripPhase(b, now)] ||
+        `${a.date}${a.startTime}`.localeCompare(`${b.date}${b.startTime}`),
+    )[0];
+}
+
+/**
+ * Changes the return time and moves the check-in time with it, keeping the margin the person chose.
+ */
+export function withReturn(
+  p: TripPlan,
+  change: { returnDate?: string; returnTime?: string },
+): TripPlan {
+  const next = { ...p, ...change };
+  const zone = p.timeZone.trim();
+  const oldBack = parseDateTimeInTimeZone(p.returnDate, p.returnTime, zone);
+  const oldOverdue = parseDateTimeInTimeZone(
+    p.overdueDate,
+    p.overdueTime,
+    zone,
+  );
+  const gap =
+    oldBack && oldOverdue ? (+oldOverdue - +oldBack) / 3600000 : undefined;
+  const moved = suggestOverdue(
+    next.returnDate,
+    next.returnTime,
+    gap && gap > 0 ? gap : 2,
+    zone,
+  );
+  return { ...next, ...(moved ?? {}) };
+}
+
+/** Changes the start and keeps a trip of the same length in days. */
+/**
+ * Picks the return day while a plan is still being written. A day hike leaves the
+ * day it comes back, so its start moves too; an overnight or sent plan's start stays.
+ */
+export function withReturnDay(
+  p: TripPlan,
+  returnDate: string,
+  isNew: boolean,
+  now = new Date(),
+): TripPlan {
+  const dayHike = p.status === "draft" && p.date === p.returnDate;
+  if (!dayHike || !validDate(returnDate)) return withReturn(p, { returnDate });
+  const current = roundedDateTimeInZone(p.timeZone.trim(), now);
+  const startTime = !isNew
+    ? p.startTime
+    : current?.date === returnDate
+      ? current.time
+      : "08:00";
+  return withReturn({ ...p, date: returnDate, startTime }, { returnDate });
+}
+export function withStart(
+  p: TripPlan,
+  change: { date?: string; startTime?: string },
+): TripPlan {
+  const next = { ...p, ...change };
+  if (!validDate(next.date) || next.date === p.date) return next;
+  const nights =
+    validDate(p.date) && validDate(p.returnDate)
+      ? Math.max(
+          0,
+          Math.round(
+            (Date.parse(p.returnDate) - Date.parse(p.date)) / 86400000,
+          ),
+        )
+      : 0;
+  return withReturn(next, { returnDate: addDays(next.date, nights) });
+}
+
 /**
  * Suggests an overdue deadline by adding a specified duration (default +2 hours) to expected return.
  * Safely wraps over midnight and year-end boundaries in UTC.
@@ -476,9 +655,8 @@ export type LifecycleResult<T> =
   { ok: true; plans: TripPlan[]; plan: T } | { ok: false; errors: string[] };
 
 /**
- * Activates a draft or completed plan as the single "current" plan.
- * Validates that the plan meets all requirements for an active trip, including trusted contact.
- * Demotes any existing "current" plan to "draft".
+ * Makes a draft or completed plan live ("current"). Several trips can be live at once: whether
+ * each is upcoming, under way or overdue comes from its times (see `tripPhase`).
  */
 export function activateTrip(
   planId: string,
@@ -498,15 +676,11 @@ export function activateTrip(
     revision: target.revision + 1,
   };
 
-  const newPlans = plans.map((p) => {
-    if (p.id === planId) return activated;
-    if (p.status === "current") {
-      return { ...p, status: "draft" as const, updatedAt: now };
-    }
-    return p;
-  });
-
-  return { ok: true, plans: newPlans, plan: activated };
+  return {
+    ok: true,
+    plans: plans.map((p) => (p.id === planId ? activated : p)),
+    plan: activated,
+  };
 }
 
 /**
@@ -533,7 +707,7 @@ export function completeTrip(
 }
 
 /**
- * Duplicates an existing trip plan into a fresh draft.
+ * Copies an earlier trip into a fresh draft for today.
  */
 export function duplicateTrip(
   planId: string,
@@ -543,18 +717,34 @@ export function duplicateTrip(
   if (!target) return { ok: false, errors: ["Plan not found."] };
 
   const fresh = newPlan();
+  // Same trip, starting today, with the same times and number of nights.
   const duplicate: TripPlan = {
-    ...target,
+    ...withStart(target, { date: localDate(new Date(), target.timeZone) }),
     id: fresh.id,
     status: "draft",
     revision: 1,
     createdAt: fresh.createdAt,
     updatedAt: fresh.updatedAt,
-    title: target.title ? `${target.title} (copy)` : "Untitled trip (copy)",
-    remind: false,
+    remind: true,
+    sharedRevision: undefined,
   };
 
   return { ok: true, plans: [...plans, duplicate], plan: duplicate };
+}
+
+/** Records that this revision was handed to a composer or share sheet. Not proof of delivery. */
+export function markShared(
+  planId: string,
+  plans: TripPlan[],
+): LifecycleResult<TripPlan> {
+  const target = plans.find((p) => p.id === planId);
+  if (!target) return { ok: false, errors: ["Plan not found."] };
+  const plan = { ...target, sharedRevision: target.revision };
+  return {
+    ok: true,
+    plan,
+    plans: plans.map((p) => (p.id === planId ? plan : p)),
+  };
 }
 
 /**
@@ -617,13 +807,7 @@ export function saveCurrentTrip(
     revision: existing ? existing.revision + 1 : 1,
   };
 
-  const newPlans = plans.map((p) => {
-    if (p.id === saved.id) return saved;
-    if (p.status === "current") {
-      return { ...p, status: "draft" as const, updatedAt: now };
-    }
-    return p;
-  });
+  const newPlans = plans.map((p) => (p.id === saved.id ? saved : p));
   if (!newPlans.some((p) => p.id === saved.id)) {
     newPlans.push(saved);
   }
@@ -631,65 +815,71 @@ export function saveCurrentTrip(
   return { ok: true, plans: newPlans, plan: saved };
 }
 
+/** True once an earlier version of this plan went to someone and it has changed since. */
+export const isUpdatedPlan = (p: TripPlan) =>
+  p.sharedRevision !== undefined && p.revision > p.sharedRevision;
+
 /**
- * Generates the definitive human-readable text document for a trip plan.
- * Used for clipboard copy, SMS sharing, and SAR incident handover.
+ * The plan as a text message: what to do and when comes first, then only the details that were given.
+ * Our own wording stays within the basic SMS character set so that a text isn't split needlessly.
  *
  * @param p The TripPlan to format.
  * @returns Formatted multi-line trip plan string.
  */
 export function buildPlanText(p: TripPlan): string {
+  const worry = formatWhen(p.overdueDate, p.overdueTime);
+  const back = formatWhen(p.returnDate, p.returnTime);
   const lines = [
-    p.revision > 1 ? "UPDATED TRAILSAFE TRIP PLAN" : "TRAILSAFE TRIP PLAN",
-    `Revision: ${p.revision} · ${p.status.toUpperCase()}`,
+    isUpdatedPlan(p)
+      ? "UPDATED TRIP PLAN - use this instead of the one I sent before"
+      : "MY TRIP PLAN",
     "",
-    `Trip: ${p.title || "(not set)"}`,
-    `Party: ${p.partySize || "(not set)"}`,
+    `If you haven't heard from me by ${worry ? `${worry} ${zoneLabel(p)}` : "(time not set)"}:`,
+    "1. Call or text me.",
+    "2. If you can't reach me, call 911.",
+    "3. Say I'm overdue from a hike and read them this plan.",
     "",
-    `Traveler:`,
-    `${p.travelerName || "(not set)"} — ${p.travelerPhone || "(not set)"}`,
-    "",
-    `Trusted contact holding this plan:`,
-    `${p.trustedContactName || "(not set)"} — ${p.trustedContactPhone || "(not set)"}`,
-    `All times: ${p.timeZone}`,
-    "",
-    `Start: ${p.date} ${p.startTime || "(not set)"}`,
-    `Trailhead / area: ${p.trailhead || "(not set)"}`,
-    "",
-    `Planned route: ${p.route || "(not set)"}`,
   ];
   const add = (label: string, value: string) => {
-    if (value.trim()) lines.push("", `${label}: ${value.trim()}`);
+    if (value.trim()) lines.push(`${label}: ${value.trim()}`);
   };
-  add("Backup / turnaround plan", p.backup);
-  lines.push(
-    "",
-    `Expected return: ${p.returnDate} ${p.returnTime || "(not set)"}`,
-    "",
-    `IF YOU HAVE NOT HEARD FROM ME BY: ${p.overdueDate} ${p.overdueTime || "(not set)"} (${p.timeZone})`,
-    "1. Try to call or text me.",
-    "2. If you cannot reach me and I remain overdue, call 911.",
-    "3. Report an overdue outdoor party and provide this entire plan.",
+  add("Where", planName(p));
+  if (p.title.trim()) add("Trailhead", p.trailhead);
+  add("Route", p.route);
+  add("Leaving", formatWhen(p.date, p.startTime));
+  add("Back by", back || "(time not set)");
+  add("People", p.partySize);
+  add(
+    "Hiker",
+    [p.travelerName, p.travelerPhone]
+      .map((v) => v.trim())
+      .filter(Boolean)
+      .join(", "),
+  );
+  add(
+    "Car",
+    [p.vehicle, p.plate]
+      .map((v) => v.trim())
+      .filter(Boolean)
+      .join(", "),
   );
   for (const [label, value] of [
-    ["Vehicle", p.vehicle],
-    ["License plate (include state)", p.plate],
-    ["Communications carried", p.comms.join(", ")],
-    ["Party members / ages", p.members],
+    ["If plans change", p.backup],
+    ["Carrying", p.comms.join(", ")],
+    ["Group", p.members],
     ["Allergies & medications", p.allergies],
-    ["Medical considerations", p.medical],
+    ["Medical", p.medical],
     ["Experience", p.experience],
-    ["Outerwear", p.outerwear],
+    ["Clothing", p.outerwear],
     ["Tent / shelter", p.shelter],
     ["Footwear", p.boots],
-    ["Additional vehicles", p.extraVehicles],
+    ["Other cars", p.extraVehicles],
     ["Notes", p.notes],
   ])
     add(label, value);
   lines.push(
     "",
-    "Created with TrailSafe. This plan is not monitored.",
-    "Nobody is notified automatically. Share changes directly with the person holding your plan.",
+    "I'll text you when I'm back. Nobody is tracking me, and TrailSafe won't alert you.",
   );
   return lines.join("\n");
 }
@@ -727,8 +917,8 @@ export function planHTML(p: TripPlan): string {
  * @returns Friendly check-in text.
  */
 export function buildSafeReturnDraft(p: TripPlan): string {
-  const destination = p.title.trim() || p.trailhead.trim() || "my trip";
-  return `Hi! I’m back safely from ${destination}. Please confirm you received this check-in.`;
+  const destination = p.title.trim() || p.trailhead.trim() || "my hike";
+  return `I'm back safe from ${destination}. You don't need to do anything. Please reply so I know you got this.`;
 }
 
 export interface ScheduledReminderIntent {
@@ -744,7 +934,7 @@ export interface ScheduledReminderIntent {
  * Calculates scheduled reminder intents for a trip plan.
  *
  * Rules:
- * - Reminders are ONLY scheduled if `plan.remind` is true and `plan.status === "current"`.
+ * - Only live ("current") trips with `plan.remind` get reminders; the times decide the rest.
  * - Future expected return times trigger a "return" reminder.
  * - Future overdue times trigger an "overdue" reminder.
  * - Times are parsed in `plan.timeZone`.
@@ -772,8 +962,8 @@ export function computeTripReminderIntents(
       planRevision: plan.revision,
       type: "return",
       triggerDate: returnDate,
-      title: "Expected Return Time",
-      body: `You are scheduled to be back from ${plan.title || "your trip"} now. Remember to text your contact to let them know you're safe.`,
+      title: `Back from ${planName(plan)}?`,
+      body: `Tap to text ${contactName(plan)} that you’re safe.`,
     });
   }
 
@@ -788,8 +978,8 @@ export function computeTripReminderIntents(
       planRevision: plan.revision,
       type: "overdue",
       triggerDate: overdueDate,
-      title: "Trip Overdue",
-      body: `Your trip is now overdue. If you are safe, contact your designated emergency contact immediately before they notify 911.`,
+      title: "Your check-in time has passed",
+      body: `If you’re safe, tell ${contactName(plan)} now. They may be about to call 911.`,
     });
   }
 
@@ -806,9 +996,7 @@ export function saveTrip(
   if (!isValidTimeZone(plan.timeZone)) {
     return {
       ok: false,
-      errors: [
-        "Enter a valid IANA time zone (for example, America/Los_Angeles).",
-      ],
+      errors: ["Choose a valid time zone (for example, America/Los_Angeles)."],
     };
   }
   const draft = saveTripDraft(plan, plans);

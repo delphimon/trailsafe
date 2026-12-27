@@ -1,15 +1,10 @@
 import { useEffect, useState } from "react";
 import { Linking, Platform, Pressable, View } from "react-native";
-import {
-  Copy,
-  LocateFixed,
-  MapPin,
-  Share2,
-  Settings,
-} from "./icons";
+import { Copy, LocateFixed, MapPin, Share2, Settings } from "./icons";
 import { useApp } from "@/state/app";
 import { useStore } from "@/state/store";
 import {
+  accuracyLabel,
   FORMATS,
   fixAge,
   fixWarnings,
@@ -21,6 +16,7 @@ export function LocationCard() {
   const { C, s } = useThemeStyles();
   const { location, run, copy, share } = useApp(),
     { data, update } = useStore();
+  const [formats, setFormats] = useState(false);
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 1000);
@@ -31,6 +27,7 @@ export function LocationCard() {
   const payload = fix ? locationText(fix, data.format, now) : null;
   const messages = {
     idle: "Locating…",
+    ask: "Locating…",
     locating: "Locating…",
     located: "",
     denied: "Location permission denied",
@@ -38,16 +35,18 @@ export function LocationCard() {
     unavailable: "Still searching for a location fix…",
   };
   const age = fix ? fixAge(fix, now) : 0;
-  const formatAge = (seconds: number) => {
-    if (seconds < 60) return `${Math.round(seconds)}s ago`;
-    return `${Math.round(seconds / 60)} min ago`;
-  };
+  const formatAge = (seconds: number) =>
+    seconds < 10
+      ? "just now"
+      : seconds < 60
+        ? `${Math.floor(seconds / 10) * 10} sec ago`
+        : `${Math.round(seconds / 60)} min ago`;
   const cardTitle = !fix
     ? "YOUR LOCATION"
     : age > 120
-      ? `LAST KNOWN LOCATION — ${formatAge(age)}`
+      ? `LAST KNOWN LOCATION`
       : fix.accuracy != null && fix.accuracy > 100
-        ? "APPROXIMATE CURRENT LOCATION"
+        ? "APPROXIMATE LOCATION"
         : "YOUR LOCATION";
   return (
     <View
@@ -93,7 +92,7 @@ export function LocationCard() {
               marginBottom: 12,
             }}
           >
-            <T style={{ fontSize: 12, lineHeight: 19, color: "#FFDED1" }}>
+            <T style={{ fontSize: 14, lineHeight: 21, color: "#FFDED1" }}>
               {w}
             </T>
           </View>
@@ -109,9 +108,9 @@ export function LocationCard() {
             gap: 8,
           }}
         >
-          <T style={{ fontSize: 12, lineHeight: 19, color: "#FFDED1" }}>
-            Precise Location is turned off in Settings. Turn on Precise Location
-            for emergency GPS accuracy.
+          <T style={{ fontSize: 14, lineHeight: 21, color: "#FFDED1" }}>
+            Your phone is only sharing an approximate area. Turn on Precise
+            Location to get exact coordinates.
           </T>
           <Button
             label="Enable Precise Location"
@@ -122,51 +121,6 @@ export function LocationCard() {
           />
         </View>
       )}
-      <View
-        accessibilityRole="radiogroup"
-        accessibilityLabel="Coordinate format toggle"
-        style={{
-          flexDirection: "row",
-          backgroundColor: "#132720",
-          borderRadius: 8,
-          padding: 3,
-          marginBottom: 10,
-        }}
-      >
-        {FORMATS.map((format) => {
-          const selected = data.format === format.value;
-          return (
-            <Pressable
-              key={format.value}
-              accessibilityRole="button"
-              accessibilityLabel={format.value}
-              accessibilityState={{ selected }}
-              aria-selected={selected}
-              onPress={() =>
-                void run(() => update((d) => ({ ...d, format: format.value })))
-              }
-              style={{
-                flex: 1,
-                minHeight: 36,
-                borderRadius: 6,
-                backgroundColor: selected ? "#2E684E" : "transparent",
-                alignItems: "center",
-                justifyContent: "center",
-              }}
-            >
-              <T
-                style={{
-                  fontFamily: fonts.bold,
-                  fontSize: 13,
-                  color: selected ? "white" : "#AFCDBB",
-                }}
-              >
-                {format.value}
-              </T>
-            </Pressable>
-          );
-        })}
-      </View>
       {fix && coords ? (
         <>
           <T
@@ -182,44 +136,15 @@ export function LocationCard() {
           >
             {coords}
           </T>
-          {fix.altitude != null && (
-            <View style={{ marginTop: 2 }}>
-              <T
-                style={{
-                  fontFamily: fonts.bold,
-                  fontSize: 18,
-                  color: age >= 120 ? "#FFDED1" : "white",
-                }}
-              >
-                Device elevation: ~{Math.round(fix.altitude * 3.28084)} ft
-                {fix.altitudeAccuracy != null && fix.altitudeAccuracy >= 0
-                  ? ` (±${Math.round(fix.altitudeAccuracy * 3.28084)} ft)`
-                  : ""}
-              </T>
-            </View>
-          )}
-          <T
-            style={{
-              color: "#BFD8CB",
-              fontSize: 12,
-              lineHeight: 20,
-              marginTop: 8,
-              marginBottom: 10,
-            }}
-          >
-            WGS84 · Acc:{" "}
-            {fix.accuracy != null && fix.accuracy >= 0
-              ? `±${Math.round(fix.accuracy * 3.28084)} ft`
-              : "unknown"}
-            {"\n"}Updated{" "}
-            {age < 60 ? `${age}s` : `${Math.floor(age / 60)}m ${age % 60}s`} ago
-            · {new Date(fix.timestamp).toLocaleTimeString()}
+          <T style={{ color: "#D5E5DB", fontSize: 14, marginVertical: 8 }}>
+            {accuracyLabel(fix)} · Updated {formatAge(age)}
           </T>
         </>
       ) : fix ? (
-        <T style={{ color: age >= 120 ? "#FFDED1" : "white", marginBottom: 12 }}>
-          UTM is defined between 80° S and 84° N. Choose DD or DDM for this
-          location.
+        <T
+          style={{ color: age >= 120 ? "#FFDED1" : "white", marginBottom: 12 }}
+        >
+          UTM doesn’t work this close to the poles. Choose another format below.
         </T>
       ) : (
         <T
@@ -236,8 +161,8 @@ export function LocationCard() {
           <T
             style={{
               color: "#CFE0D6",
-              fontSize: 12,
-              lineHeight: 19,
+              fontSize: 14,
+              lineHeight: 21,
               marginBottom: 12,
             }}
           >
@@ -267,7 +192,7 @@ export function LocationCard() {
               }
             />
           ) : (
-            <T style={{ fontSize: 12, color: "#CFE0D6", marginBottom: 10 }}>
+            <T style={{ fontSize: 14, color: "#CFE0D6", marginBottom: 10 }}>
               Location updates automatically. A clear view of the sky may help;
               stay in a safe place.
             </T>
@@ -278,8 +203,8 @@ export function LocationCard() {
         <T
           style={{
             color: "#BFD8CB",
-            fontSize: 12,
-            lineHeight: 19,
+            fontSize: 14,
+            lineHeight: 21,
             marginBottom: 12,
           }}
         >
@@ -311,7 +236,7 @@ export function LocationCard() {
           />
         </View>
       </View>
-      <View style={{ marginTop: 8 }}>
+      <View style={{ marginVertical: 8 }}>
         <Button
           label="Open in Maps"
           small
@@ -333,6 +258,66 @@ export function LocationCard() {
           }
         />
       </View>
+      <Button
+        label={formats ? "Hide coordinate formats" : "Change coordinate format"}
+        small
+        variant="light"
+        onPress={() => setFormats(!formats)}
+      />
+      {formats && (
+        <>
+          <View
+            accessibilityRole="radiogroup"
+            accessibilityLabel="Coordinate format toggle"
+            style={{
+              flexDirection: "row",
+              backgroundColor: "#132720",
+              borderRadius: 8,
+              padding: 3,
+              marginTop: 10,
+            }}
+          >
+            {FORMATS.map((format) => {
+              const selected = data.format === format.value;
+              return (
+                <Pressable
+                  key={format.value}
+                  accessibilityRole="button"
+                  accessibilityLabel={format.value}
+                  accessibilityState={{ selected }}
+                  aria-selected={selected}
+                  onPress={() =>
+                    void run(() =>
+                      update((d) => ({ ...d, format: format.value })),
+                    )
+                  }
+                  style={{
+                    flex: 1,
+                    minHeight: 44,
+                    borderRadius: 6,
+                    backgroundColor: selected ? "#2E684E" : "transparent",
+                    alignItems: "center",
+                    justifyContent: "center",
+                  }}
+                >
+                  <T
+                    style={{
+                      fontFamily: fonts.bold,
+                      fontSize: 13,
+                      color: selected ? "white" : "#AFCDBB",
+                    }}
+                  >
+                    {format.value}
+                  </T>
+                </Pressable>
+              );
+            })}
+          </View>
+          <T style={{ color: "#CFE0D6", fontSize: 13, marginTop: 8 }}>
+            Use DD unless a rescuer or your map asks for another one.
+          </T>
+        </>
+      )}
     </View>
   );
 }

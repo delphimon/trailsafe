@@ -226,10 +226,6 @@ export function parseStoredData(raw: string): StoredData {
     "notes",
   ];
 
-  let currentPlanCount = 0;
-  let latestCurrentPlanIdx = -1;
-  let maxUpdatedAt = 0;
-
   for (let i = 0; i < v.plans.length; i++) {
     const p = v.plans[i];
     if (!p)
@@ -260,22 +256,9 @@ export function parseStoredData(raw: string): StoredData {
         "A saved trip has an unsupported time zone. It has been preserved.",
       );
     }
-
-    if (p.status === "current") {
-      currentPlanCount++;
-      if (p.updatedAt > maxUpdatedAt) {
-        maxUpdatedAt = p.updatedAt;
-        latestCurrentPlanIdx = i;
-      }
-    }
-  }
-
-  if (currentPlanCount > 1) {
-    for (let i = 0; i < v.plans.length; i++) {
-      if (v.plans[i].status === "current" && i !== latestCurrentPlanIdx) {
-        v.plans[i].status = "draft";
-      }
-    }
+    // Several trips can be live at once; their times decide which is under way.
+    if (p.sharedRevision !== undefined && !Number.isFinite(p.sharedRevision))
+      delete p.sharedRevision;
   }
 
   v.version = 3;

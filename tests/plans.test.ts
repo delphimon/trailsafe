@@ -21,6 +21,16 @@ import {
   isValidTimeZone,
   localDate,
   normalizeTimeInput,
+  formatWhen,
+  markShared,
+  nextLiveTrip,
+  rememberDetails,
+  tripPhase,
+  validateForSharing,
+  withReturn,
+  withReturnDay,
+  withStart,
+  emptyProfile,
 } from "../src/lib/plans";
 import { initialData, parseStoredData } from "../src/lib/persistence";
 const p = {
@@ -59,18 +69,203 @@ test("invalid dates, times, party sizes, and reversed deadlines are rejected", (
   ])
     assert.ok(validatePlan({ ...p, ...patch }).length);
 });
-test("raw multiline route and contact fields survive text output", () => {
-  const text = buildPlanText({
+test("plan text puts what to do first, in dates people read, and skips blanks", () => {
+  const text = buildPlanText({ ...p, route: "First leg\nSecond leg" });
+  assert.ok(
+    text.startsWith(
+      "MY TRIP PLAN\n\nIf you haven't heard from me by Mon, Sep 7, 1:00 AM PDT:\n1. Call or text me.\n2. If you can't reach me, call 911.",
+    ),
+    text,
+  );
+  assert.match(text, /Route: First leg\nSecond leg/);
+  assert.match(text, /Back by: Sun, Sep 6, 11:00 PM/);
+  assert.match(text, /Hiker: Hiker, 206 555 0100/);
+  assert.match(text, /Nobody is tracking me/);
+  assert.doesNotMatch(text, /not set|Revision|2026-09|America\//);
+  const bare = buildPlanText({
     ...p,
-    route: "First leg\nSecond leg",
-    revision: 2,
+    trailhead: "",
+    route: "",
+    travelerName: "",
+    travelerPhone: "",
   });
-  assert.match(text, /UPDATED TRAILSAFE TRIP PLAN/);
-  assert.match(text, /First leg\nSecond leg/);
-  assert.match(text, /2026-09-07 01:00 \(America\/Los_Angeles\)/);
-  assert.match(text, /Try to call or text me/);
-  assert.match(text, /not monitored/);
-  assert.match(text, /206 555 0100/);
+  assert.match(bare, /^[\x20-\x7e\n]*$/);
+  assert.doesNotMatch(bare, /Trailhead|Route|Hiker:|Car:/);
+});
+test("only a plan that changed after it was sent is called updated", () => {
+  const draft = saveTripDraft({ ...p, trustedContactName: "Sam" }, []);
+  const again = saveTripDraft(draft.plan, draft.plans);
+  const live = saveTrip(again.plan, again.plans, "current");
+  assert.ok(live.ok && live.plan.revision > 1);
+  if (!live.ok) return;
+  assert.match(buildPlanText(live.plan), /^MY TRIP PLAN/);
+  const sent = markShared(live.plan.id, live.plans);
+  assert.ok(sent.ok);
+  if (!sent.ok) return;
+  assert.equal(sent.plan.revision, live.plan.revision);
+  assert.match(buildPlanText(sent.plan), /^MY TRIP PLAN/);
+  const edited = saveTrip({ ...sent.plan, route: "New route" }, sent.plans);
+  assert.ok(edited.ok);
+  if (edited.ok) assert.match(buildPlanText(edited.plan), /^UPDATED TRIP PLAN/);
+});
+test("three answers make a complete plan", () => {
+  const now = new Date("2026-12-26T18:00:00Z");
+  const answers = withReturn(
+    {
+      ...newPlan(emptyProfile, now),
+      timeZone: "America/Los_Angeles",
+      date: "2026-12-26",
+      startTime: "10:00",
+      title: "Rattlesnake Ledge",
+      trustedContactName: "Sam",
+    },
+    { returnDate: "2026-12-26", returnTime: "16:00" },
+  );
+  assert.equal(answers.overdueTime, "18:00");
+  assert.equal(answers.partySize, "1");
+  assert.deepEqual(validateForSharing(answers, now), []);
+  assert.equal(validateForSharing({ ...answers, title: "" }, now).length, 1);
+  assert.equal(
+    validateForSharing({ ...answers, trustedContactName: "" }, now).length,
+    1,
+  );
+  assert.equal(
+    validateForSharing({ ...answers, returnTime: "" }, now).length,
+    1,
+  );
+  assert.match(
+    validateForSharing(answers, new Date("2026-12-27T00:30:00Z"))[0],
+    /already passed/,
+  );
+});
+test("the check-in time follows the return time and keeps the chosen margin", () => {
+  const plan = {
+    ...p,
+    returnDate: "2026-12-26",
+    returnTime: "16:00",
+    overdueDate: "2026-12-26",
+    overdueTime: "19:00",
+  };
+  const later = withReturn(plan, { returnTime: "22:30" });
+  assert.equal(`${later.overdueDate} ${later.overdueTime}`, "2026-12-27 01:30");
+  const nextDay = withReturn(plan, { returnDate: "2026-12-27" });
+  assert.equal(
+    `${nextDay.overdueDate} ${nextDay.overdueTime}`,
+    "2026-12-27 19:00",
+  );
+  const first = withReturn(
+    { ...plan, returnTime: "", overdueTime: "" },
+    { returnTime: "16:00" },
+  );
+  assert.equal(first.overdueTime, "18:00");
+});
+test("a day hike planned for tomorrow doesn't claim to leave today", () => {
+  const now = new Date("2026-12-27T00:38:00Z"); // 4:38 PM in Washington
+  const fresh = {
+    ...newPlan(emptyProfile, now),
+    timeZone: "America/Los_Angeles",
+    date: "2026-12-26",
+    returnDate: "2026-12-26",
+    startTime: "16:40",
+  };
+  const tomorrow = withReturnDay(fresh, "2026-12-27", true, now);
+  assert.equal(`${tomorrow.date} ${tomorrow.startTime}`, "2026-12-27 08:00");
+  const back = withReturnDay(tomorrow, "2026-12-26", true, now);
+  assert.equal(`${back.date} ${back.startTime}`, "2026-12-26 16:40");
+  // A saved plan keeps its own start time; overnight and sent plans keep their start day.
+  const saved = withReturnDay(
+    { ...fresh, startTime: "06:30" },
+    "2026-12-27",
+    false,
+    now,
+  );
+  assert.equal(`${saved.date} ${saved.startTime}`, "2026-12-27 06:30");
+  const overnight = withReturnDay(
+    { ...fresh, returnDate: "2026-12-27" },
+    "2026-12-28",
+    true,
+    now,
+  );
+  assert.equal(overnight.date, "2026-12-26");
+  const sent = withReturnDay(
+    { ...fresh, status: "current" as const },
+    "2026-12-27",
+    false,
+    now,
+  );
+  assert.equal(sent.date, "2026-12-26");
+});
+test("moving the start moves an overnight trip with it", () => {
+  const plan = {
+    ...p,
+    date: "2026-12-30",
+    returnDate: "2027-01-01",
+    returnTime: "12:00",
+    overdueDate: "2027-01-01",
+    overdueTime: "14:00",
+  };
+  const moved = withStart(plan, { date: "2027-01-02" });
+  assert.equal(moved.returnDate, "2027-01-04");
+  assert.equal(moved.overdueDate, "2027-01-04");
+});
+test("a live trip is upcoming, active or overdue by its times alone", () => {
+  const live = { ...p, status: "current" as const };
+  assert.equal(tripPhase(live, new Date("2026-09-06T14:00:00Z")), "upcoming");
+  assert.equal(tripPhase(live, new Date("2026-09-06T16:00:00Z")), "active");
+  assert.equal(tripPhase(live, new Date("2026-09-07T08:00:00Z")), "overdue");
+  assert.equal(
+    tripPhase(
+      { ...live, status: "completed" },
+      new Date("2026-09-07T08:00:00Z"),
+    ),
+    "past",
+  );
+  // An unsent plan can't be overdue: nobody is waiting on it.
+  assert.equal(
+    tripPhase({ ...live, status: "draft" }, new Date("2026-09-09T08:00:00Z")),
+    "past",
+  );
+  const later = {
+    ...live,
+    id: "later",
+    date: "2026-10-01",
+    returnDate: "2026-10-01",
+    overdueDate: "2026-10-02",
+  };
+  assert.equal(
+    nextLiveTrip([later, live], new Date("2026-09-07T08:00:00Z"))?.id,
+    live.id,
+  );
+});
+test("details are remembered once and never overwritten or mixed", () => {
+  const plan = {
+    ...p,
+    trustedContactName: "Sam",
+    trustedContactPhone: "1",
+    vehicle: "Blue Subaru",
+    plate: "WA 1",
+  };
+  const first = rememberDetails(emptyProfile, plan);
+  assert.equal(first.defaultTrustedContactName, "Sam");
+  assert.equal(first.vehicle, "Blue Subaru");
+  const second = rememberDetails(
+    { ...first, defaultTrustedContactPhone: "", plate: "" },
+    {
+      ...plan,
+      trustedContactName: "Alex",
+      trustedContactPhone: "2",
+      vehicle: "Red Ford",
+      plate: "WA 2",
+    },
+  );
+  assert.equal(second.defaultTrustedContactName, "Sam");
+  assert.equal(second.defaultTrustedContactPhone, "");
+  assert.equal(second.plate, "");
+});
+test("dates and times read the way people write them", () => {
+  assert.equal(formatWhen("2026-12-26", "16:00"), "Sat, Dec 26, 4:00 PM");
+  assert.equal(formatWhen("2026-12-26", "00:05"), "Sat, Dec 26, 12:05 AM");
+  assert.equal(formatWhen("2026-12-26", ""), "Sat, Dec 26");
 });
 test("PDF output escapes user input", () => {
   const html = planHTML({ ...p, title: '<script>alert("test")</script>' });
@@ -142,8 +337,8 @@ test("damaged or unknown storage is rejected instead of silently reset", () => {
 test("safe return notification draft includes destination and safe confirmation", () => {
   const draft = buildSafeReturnDraft(p);
   assert.match(draft, /Granite Mountain/);
-  assert.match(draft, /back safely/);
-  assert.match(draft, /confirm you received/);
+  assert.match(draft, /back safe/);
+  assert.match(draft, /reply so I know/);
   assert.doesNotMatch(draft, /plan is complete|Sent via/);
 });
 test("addDays correctly increments dates", () => {
@@ -242,7 +437,7 @@ test("parseDateTimeInTimeZone correctly parses PDT, PST, and EDT without timezon
   );
 });
 
-test("activateTrip enforces trusted contact and demotes previous current trip", () => {
+test("activateTrip needs a contact and leaves other live trips alone", () => {
   const planA = {
     ...p,
     id: "plan-a",
@@ -270,7 +465,7 @@ test("activateTrip enforces trusted contact and demotes previous current trip", 
   const resC = activateTrip("plan-c", [planA, planB, planC]);
   assert.equal(resC.ok, false);
   if (!resC.ok) {
-    assert.ok(resC.errors.some((e) => e.includes("Trusted contact")));
+    assert.ok(resC.errors.some((e) => e.includes("who we should text")));
   }
 
   // Activating planB succeeds and demotes planA to draft
@@ -279,7 +474,7 @@ test("activateTrip enforces trusted contact and demotes previous current trip", 
   if (resB.ok) {
     assert.equal(resB.plan.status, "current");
     const updatedA = resB.plans.find((x) => x.id === "plan-a");
-    assert.equal(updatedA?.status, "draft");
+    assert.equal(updatedA?.status, "current");
     const updatedB = resB.plans.find((x) => x.id === "plan-b");
     assert.equal(updatedB?.status, "current");
   }
@@ -301,12 +496,13 @@ test("completeTrip marks plan as completed locally and increments revision", () 
   }
 });
 
-test("duplicateTrip resets ID, status to draft, revision to 1, and disables remind", () => {
+test("using a plan again starts a fresh, unsent draft for today", () => {
   const original = {
     ...p,
     id: "original-id",
     status: "current" as const,
     revision: 5,
+    sharedRevision: 5,
     remind: true,
   };
   const res = duplicateTrip("original-id", [original]);
@@ -315,13 +511,17 @@ test("duplicateTrip resets ID, status to draft, revision to 1, and disables remi
     assert.notEqual(res.plan.id, "original-id");
     assert.equal(res.plan.status, "draft");
     assert.equal(res.plan.revision, 1);
-    assert.equal(res.plan.remind, false);
-    assert.match(res.plan.title, /\(copy\)/);
+    assert.equal(res.plan.remind, true);
+    assert.equal(res.plan.title, original.title);
+    assert.equal(res.plan.sharedRevision, undefined);
+    assert.equal(res.plan.date, localDate(new Date(), original.timeZone));
+    assert.equal(res.plan.returnDate, res.plan.date);
+    assert.equal(res.plan.overdueDate, addDays(res.plan.date, 1));
     assert.equal(res.plans.length, 2);
   }
 });
 
-test("saveCurrentTrip validates requirements and replaces any existing current trip", () => {
+test("saveCurrentTrip validates and allows several live trips", () => {
   const existingCurrent = {
     ...p,
     id: "p1",
@@ -332,6 +532,7 @@ test("saveCurrentTrip validates requirements and replaces any existing current t
     ...p,
     id: "p2",
     title: "",
+    trailhead: "",
     trustedContactName: "Bob",
     trustedContactPhone: "555-1234",
   };
@@ -349,8 +550,8 @@ test("saveCurrentTrip validates requirements and replaces any existing current t
   assert.equal(resValid.ok, true);
   if (resValid.ok) {
     assert.equal(resValid.plan.status, "current");
-    const demoted = resValid.plans.find((x) => x.id === "p1");
-    assert.equal(demoted?.status, "draft");
+    const other = resValid.plans.find((x) => x.id === "p1");
+    assert.equal(other?.status, "current");
   }
 });
 
@@ -410,7 +611,7 @@ test("DST gaps and repeated times are rejected instead of silently choosing an i
   );
   assert.ok(
     validatePlan({ ...p, date: "2027-03-14", startTime: "02:30" }).some((e) =>
-      e.includes("unambiguous"),
+      e.includes("clocks change"),
     ),
   );
 });
@@ -450,9 +651,12 @@ test("invalid time zones are rejected by validatePlan and saveTrip and sanitized
 
   const badZonePlan = { ...p, timeZone: "America/Seattle", startTime: "" };
   const issues = validatePlan(badZonePlan);
-  assert.ok(issues.some((e) => e.includes("IANA time zone")));
+  assert.ok(issues.some((e) => e.includes("valid time zone")));
 
-  const draftRes = saveTrip({ ...p, status: "draft", timeZone: "bad-zone" }, []);
+  const draftRes = saveTrip(
+    { ...p, status: "draft", timeZone: "bad-zone" },
+    [],
+  );
   assert.equal(draftRes.ok, false);
 
   const completedRes = saveTrip(

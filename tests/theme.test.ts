@@ -15,11 +15,7 @@ function getLuminance(hex: string): number {
   const toLinear = (c: number) =>
     c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
 
-  return (
-    0.2126 * toLinear(r) +
-    0.7152 * toLinear(g) +
-    0.0722 * toLinear(b)
-  );
+  return 0.2126 * toLinear(r) + 0.7152 * toLinear(g) + 0.0722 * toLinear(b);
 }
 
 /**
@@ -71,7 +67,8 @@ void describe("WCAG Contrast Standards - Light Mode", () => {
 
   void test("meets WCAG AA for buttons (primary, orange, outline)", () => {
     assert.ok(getContrastRatio(C.btnPrimaryText, C.btnPrimaryBg) >= 4.5);
-    assert.ok(getContrastRatio(C.white, C.orange) >= 3.0); // Large/bold button
+    assert.ok(getContrastRatio(C.white, C.orange) >= 4.5); // CALL 911
+    assert.ok(getContrastRatio(C.inputPlaceholder, C.cardBg) >= 4.5);
     assert.ok(getContrastRatio(C.btnOutlineText, C.btnOutlineBg) >= 4.5);
   });
 
@@ -111,7 +108,8 @@ void describe("WCAG Contrast Standards - Dark Mode", () => {
 
   void test("meets WCAG AA for buttons in dark mode", () => {
     assert.ok(getContrastRatio(C.btnPrimaryText, C.btnPrimaryBg) >= 4.5);
-    assert.ok(getContrastRatio(C.white, C.orange) >= 3.0); // Bold button CTA
+    assert.ok(getContrastRatio(C.white, C.orange) >= 4.5); // CALL 911
+    assert.ok(getContrastRatio(C.inputPlaceholder, C.cardBg) >= 4.5);
     assert.ok(getContrastRatio(C.btnOutlineText, C.btnOutlineBg) >= 4.5);
   });
 

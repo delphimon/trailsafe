@@ -1,6 +1,6 @@
 import { WASHINGTON_REGION } from "@/content/regions";
 import { Pressable, View } from "react-native";
-import { router } from "expo-router";
+import { router, useLocalSearchParams } from "expo-router";
 import {
   Clock,
   Compass,
@@ -21,6 +21,7 @@ import {
   T,
 } from "@/components/trailsafe/ui";
 import { EmergencyActions } from "@/components/trailsafe/emergency-actions";
+import { getReleaseChannel } from "@/lib/diagnostics";
 import { LocationCard } from "@/components/trailsafe/location-card";
 const choices = [
   { id: "g-lost", title: "Lost / off route", icon: Compass },
@@ -29,15 +30,41 @@ const choices = [
   { id: "g-missing-split", title: "Someone missing / overdue", icon: Users },
   { id: "g-other", title: "Other emergency", icon: Info },
 ];
+const testing = getReleaseChannel() !== "production";
 export default function Emergency() {
   const { C } = useThemeStyles();
+  const { back } = useLocalSearchParams<{ back?: string }>();
   return (
-    <Screen title="Need Help?" subtitle="Call, text, and share your location">
+    <Screen
+      title="Need Help?"
+      subtitle="Call if you can, text if you can’t"
+      back={back === "1"}
+    >
       <EmergencyActions />
+      {testing && (
+        <T
+          style={{
+            fontFamily: fonts.bold,
+            fontSize: 13,
+            lineHeight: 19,
+            color: C.orangeDark,
+            marginTop: 10,
+          }}
+        >
+          Test version: these buttons reach the real 911. Please don’t try them
+          out.
+        </T>
+      )}
+      <LocationCard />
+      <Callout title="No signal?">
+        Try 911 anyway: your phone can use any carrier’s network. If nothing
+        connects, iPhone 14 and later can text 911 by satellite. Go outside with
+        a clear view of the sky, call 911, then tap Emergency Text via
+        Satellite.
+      </Callout>
       <Button
-        label="Help for someone elsewhere / edit message"
-        variant="ghost"
-        small
+        label="Help for someone who isn’t with me"
+        variant="outline"
         onPress={() =>
           router.push({
             pathname: "/emergency-message",
@@ -45,31 +72,6 @@ export default function Emergency() {
           })
         }
       />
-      <T
-        style={{
-          fontSize: 13,
-          fontFamily: fonts.bold,
-          textAlign: "center",
-          color: C.orangeDark,
-          marginTop: 12,
-          marginBottom: 6,
-        }}
-      >
-        Call if you can, text if you can’t.
-      </T>
-      <Note>
-        Don’t delay calling 911 because of cost. {WASHINGTON_REGION.sarCostNote}
-      </Note>
-      <Note>
-        Text 911 opens Messages with your location. You can edit it before
-        sending. For someone elsewhere, use the separate message option above.
-      </Note>
-      <LocationCard />
-      <Callout title="If a text bounces back">
-        A carrier bounce-back means your message did not reach 911. Try calling
-        or another available emergency communication method. Stay with your
-        phone and answer follow-up questions.
-      </Callout>
       <Kicker>What happened?</Kicker>
       <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 10 }}>
         {choices.map((c, i) => (
@@ -120,18 +122,14 @@ export default function Emergency() {
           })
         }
       />
-      <T
-        style={{
-          textAlign: "center",
-          fontSize: 12,
-          lineHeight: 19,
-          color: C.muted,
-          marginTop: 20,
-        }}
-      >
-        Search-and-rescue resources are requested through 911 dispatch — not
-        through this app.
-      </T>
+      <View style={{ marginTop: 20, gap: 8 }}>
+        <Note>
+          Text 911 opens Messages with your location filled in, and you tap
+          Send. If the text bounces back, it did not reach 911: call, or try
+          again from another spot.
+        </Note>
+        <Note>Don’t wait because of cost. {WASHINGTON_REGION.sarCostNote}</Note>
+      </View>
     </Screen>
   );
 }

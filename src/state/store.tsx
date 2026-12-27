@@ -8,6 +8,8 @@
  * 2. Write Guard (`writable`): If AsyncStorage read fails on startup (e.g. damaged JSON), `writable`
  *    remains false and mutations reject immediately, guaranteeing user data is never accidentally wiped.
  * 3. Durable State Propagation: State updates only update React state after `AsyncStorage.setItem()` succeeds.
+ * 4. Reminders never hold up data: loading and saving finish without waiting for the notification system,
+ *    which can take seconds to answer or not answer at all. Its result is reported separately.
  */
 
 import AsyncStorage from "@react-native-async-storage/async-storage";
@@ -43,6 +45,8 @@ type Store = {
   error: string | null;
   /** Queues a state updater function and persists the result to AsyncStorage. */
   update: (fn: (s: StoredData) => StoredData) => Promise<void>;
+  /** Asks for notification permission if a saved trip wants reminders. Call after the person acts. */
+  allowReminders: () => void;
   /** Clears AsyncStorage and resets in-memory data to initial blank state. */
   reset: () => Promise<void>;
 };
@@ -58,16 +62,31 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     [error, setError] = useState<string | null>(null);
   const [reminderStatus, setReminderStatus] = useState<ReminderStatus>("idle");
   const reminderQueue = useRef<Promise<void>>(Promise.resolve());
-  const reconcile = async (plans: TripPlan[], request = false) => {
-    const job = reminderQueue.current.then(async () => {
-      try {
-        setReminderStatus(await reconcileTripReminders(plans, request));
-      } catch {
-        setReminderStatus("failed");
-      }
+  const reminderRun = useRef(0);
+  const reconcile = (plans: TripPlan[], request = false) => {
+    const run = ++reminderRun.current;
+    const isCurrent = () => run === reminderRun.current;
+    reminderQueue.current = reminderQueue.current.then(async () => {
+      if (!isCurrent() && !request) return;
+      const work = reconcileTripReminders(plans, request, isCurrent).then(
+        (status) => {
+          if (isCurrent()) setReminderStatus(status);
+        },
+        () => {
+          if (isCurrent()) setReminderStatus("failed");
+        },
+      );
+      // A silent notification system must not block later changes. A permission prompt may wait.
+      if (request) return work;
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      await Promise.race([
+        work,
+        new Promise<void>((resolve) => {
+          timer = setTimeout(resolve, 10000);
+        }),
+      ]);
+      clearTimeout(timer);
     });
-    reminderQueue.current = job;
-    await job;
   };
   const current = useRef(initialData),
     queue = useRef<Promise<void>>(Promise.resolve()),
@@ -75,13 +94,13 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     let alive = true;
     AsyncStorage.getItem(STORAGE_KEY)
-      .then(async (raw) => {
+      .then((raw) => {
         if (!alive) return;
         const next = raw ? parseStoredData(raw) : initialData;
         current.current = next;
         setData(next);
         writable.current = true;
-        await reconcile(next.plans);
+        reconcile(next.plans);
       })
       .catch((e) => {
         if (alive) setError(e.message || "Could not load saved data.");
@@ -104,7 +123,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(next));
       current.current = next;
       setData(next);
-      if (next.plans !== before.plans) await reconcile(next.plans, true);
+      if (next.plans !== before.plans) reconcile(next.plans);
     });
     queue.current = op.catch(() => {});
     return op;
@@ -116,7 +135,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       setData(initialData);
       setError(null);
       writable.current = true;
-      await reconcile([]);
+      reconcile([]);
     });
     queue.current = op.catch(() => {});
     return op;
@@ -130,6 +149,11 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         update,
         reset,
         reminderStatus,
+        allowReminders: () => {
+          const plans = current.current.plans;
+          if (plans.some((p) => p.status === "current" && p.remind))
+            reconcile(plans, true);
+        },
         changeTrip: (command) => commitTripCommand(update, command),
       }}
     >

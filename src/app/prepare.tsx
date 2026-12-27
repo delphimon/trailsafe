@@ -1,18 +1,23 @@
-import { useState } from "react";
 import { View, Linking } from "react-native";
 import { ExternalLink } from "@/components/trailsafe/icons";
 import library from "@/content/library.json";
 import { WASHINGTON_REGION } from "@/content/regions";
 import { useStore } from "@/state/store";
 import { useApp } from "@/state/app";
-import { toggleChecklist } from "@/lib/checklist";
+import { useNow } from "@/hooks/use-now";
+import {
+  checklistIsFromEarlierTrip,
+  freshChecklist,
+  toggleChecklist,
+} from "@/lib/checklist";
+import { TripBanner } from "@/components/trailsafe/trip-banner";
 import {
   Button,
   Callout,
   Card,
-  Checkbox,
+  CheckItem,
+  type CheckItemDetails,
   Chip,
-  Heading,
   Kicker,
   Note,
   Row,
@@ -21,60 +26,58 @@ import {
 } from "@/components/trailsafe/ui";
 export default function Prepare() {
   const { s } = useThemeStyles();
-  const [mountedAt] = useState(() => Date.now());
+  const now = useNow();
   const { data, update, ready, error } = useStore(),
     { run, setDialog } = useApp();
-  const toggle = (key: string) =>
-    void run(() =>
-      update((d) => ({
-        ...d,
-        checklist: toggleChecklist(d, key),
-      })),
+  const startFresh = () =>
+    update((d) => ({ ...d, checklist: freshChecklist(d) }));
+  const section = (
+    title: string,
+    prefix: string,
+    items: CheckItemDetails[],
+  ) => {
+    const keyed = items.map((item) => ({ item, key: `${prefix}:${item.id}` }));
+    const done = keyed.filter(({ key }) =>
+      data.checklist.checks.includes(key),
+    ).length;
+    return (
+      <View key={prefix}>
+        <Kicker>{`${title} · ${done} of ${items.length}`}</Kicker>
+        <Card style={{ paddingVertical: 0 }}>
+          {keyed.map(({ item, key }) => (
+            <CheckItem
+              key={key}
+              item={item}
+              checked={data.checklist.checks.includes(key)}
+              onToggle={() =>
+                void run(() =>
+                  update((d) => ({ ...d, checklist: toggleChecklist(d, key) })),
+                )
+              }
+            />
+          ))}
+        </Card>
+      </View>
     );
-
-  const baseAddon = library.ADD_ONS[data.tripDuration];
-  const winterAddon = data.winterConditions ? library.ADD_ONS["winter"] : null;
-  const currentPlan = data.plans.find((p) => p.status === "current");
-
-  const isStale =
-    data.checklist.checks.length > 0 &&
-    ((currentPlan && data.checklist.planId !== currentPlan.id) ||
-      (!currentPlan &&
-        mountedAt - data.checklist.updatedAt > 7 * 24 * 60 * 60 * 1000));
+  };
 
   return (
-    <Screen title="Prepare" subtitle="Ten Essentials and the gear to bring">
-      {isStale && (
-        <View style={{ marginBottom: 12 }}>
-          <Callout title="Checklist may be from a previous trip">
-            This checklist was started a while ago or belongs to an older trip
-            plan.
-            <View style={{ marginTop: 10 }}>
-              <Button
-                label="Start Fresh"
-                small
-                onPress={() =>
-                  void run(() =>
-                    update((d) => ({
-                      ...d,
-                      checklist: {
-                        checks: [],
-                        startedAt: Date.now(),
-                        updatedAt: Date.now(),
-                        planId: d.plans.find((p) => p.status === "current")?.id,
-                      },
-                    })),
-                  )
-                }
-              />
-            </View>
+    <Screen title="Prepare" subtitle="Check off what’s in your pack">
+      <TripBanner />
+      {checklistIsFromEarlierTrip(data, now.getTime()) && (
+        <Card>
+          <Callout title="Packing for a new trip?">
+            These ticks are from an earlier one.
           </Callout>
-        </View>
+          <Button
+            label="Start a fresh list"
+            onPress={() => void run(startFresh)}
+          />
+        </Card>
       )}
-
-      <Kicker>Duration</Kicker>
       <View style={s.wrap}>
         <Chip
+          tight
           label="Day hike"
           selected={data.tripDuration === "day"}
           onPress={() =>
@@ -82,18 +85,17 @@ export default function Prepare() {
           }
         />
         <Chip
+          tight
           label="Overnight"
           selected={data.tripDuration === "overnight"}
           onPress={() =>
             void run(() => update((d) => ({ ...d, tripDuration: "overnight" })))
           }
         />
-      </View>
-      <View style={{ marginTop: 8 }}>
-        <Checkbox
-          label="Winter / snow conditions"
-          description="Adds traction, insulation, and avalanche gear reminders"
-          checked={data.winterConditions}
+        <Chip
+          tight
+          label="+ Snow or winter"
+          selected={data.winterConditions}
           onPress={() =>
             void run(() =>
               update((d) => ({ ...d, winterConditions: !d.winterConditions })),
@@ -101,112 +103,30 @@ export default function Prepare() {
           }
         />
       </View>
-      <View style={{ marginTop: 12 }}>
-        <Note>
-          This isn’t an exhaustive gear list — just the Ten Essentials plus a
-          few reminders specific to your trip type.
-        </Note>
-        <Callout title="Why this matters">
-          Lower-extremity injuries, inadequate lighting, insufficient water, and
-          inadequate layers are common reasons ordinary outings turn into
-          rescues.
-        </Callout>
-      </View>
       {(!ready || error) && <Note>{error || "Loading saved checklist…"}</Note>}
-      <Kicker>
-        Ten Essentials ·{" "}
-        {
-          library.ESSENTIALS.filter((e) =>
-            data.checklist.checks.includes(`essential:${e[0]}`),
-          ).length
-        }
-        /{library.ESSENTIALS.length}
-      </Kicker>
-      <Card style={{ paddingVertical: 0 }}>
-        {library.ESSENTIALS.map((e) => (
-          <Checkbox
-            key={e[0]}
-            label={e[0]}
-            description={e[1]}
-            checked={data.checklist.checks.includes(`essential:${e[0]}`)}
-            onPress={() => toggle(`essential:${e[0]}`)}
-          />
-        ))}
-      </Card>
-      <Card>
-        {baseAddon.items.length > 0 && (
-          <>
-            <Heading>{baseAddon.title}</Heading>
-            {baseAddon.items.map((item) => {
-              const key = `addon:${data.tripDuration}:${item}`;
-              return (
-                <Checkbox
-                  key={item}
-                  label={item}
-                  checked={data.checklist.checks.includes(key)}
-                  onPress={() => toggle(key)}
-                />
-              );
-            })}
-          </>
+      {section("Ten Essentials", "essential", library.ESSENTIALS)}
+      {data.tripDuration === "overnight" &&
+        section(
+          library.ADD_ONS.overnight.title,
+          "addon:overnight",
+          library.ADD_ONS.overnight.items,
         )}
-        {winterAddon && (
-          <>
-            <View style={{ marginTop: 16 }}>
-              <Heading>{winterAddon.title}</Heading>
-            </View>
-            {winterAddon.items.map((item) => {
-              const key = `addon:winter:${item}`;
-              return (
-                <Checkbox
-                  key={item}
-                  label={item}
-                  checked={data.checklist.checks.includes(key)}
-                  onPress={() => toggle(key)}
-                />
-              );
-            })}
-          </>
+      {data.winterConditions &&
+        section(
+          library.ADD_ONS.winter.title,
+          "addon:winter",
+          library.ADD_ONS.winter.items,
         )}
-        <Checkbox
-          label="Communications: charged phone and a backup way to reach help"
-          checked={data.checklist.checks.includes("communication")}
-          onPress={() => toggle("communication")}
-        />
-      </Card>
-      <Kicker>Phone & communications readiness</Kicker>
-      <Card style={{ paddingVertical: 0 }}>
-        {library.PHONE_CHECKLIST.map((item) => {
-          const key = `phone:${item}`;
-          return (
-            <Checkbox
-              key={item}
-              label={item}
-              checked={data.checklist.checks.includes(key)}
-              onPress={() => toggle(key)}
-            />
-          );
-        })}
-      </Card>
+      {section("Your phone", "phone", library.PHONE_CHECKLIST)}
       <Button
-        label="Reset checklist for a new trip"
+        label="Start a fresh list"
         variant="ghost"
         onPress={() =>
           setDialog({
-            title: "Reset checklist?",
-            message:
-              "This clears the checked items for your next outing. Your saved trip plans stay available.",
-            confirmLabel: "Reset checklist",
-            onConfirm: () =>
-              update((d) => ({
-                ...d,
-                checklist: {
-                  checks: [],
-                  startedAt: Date.now(),
-                  updatedAt: Date.now(),
-                  planId: d.plans.find((p) => p.status === "current")?.id,
-                },
-              })),
+            title: "Start a fresh list?",
+            message: "This clears every tick. Your saved trip plans stay.",
+            confirmLabel: "Clear the ticks",
+            onConfirm: startFresh,
           })
         }
       />

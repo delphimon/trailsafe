@@ -1,7 +1,8 @@
-import { useState, useCallback } from "react";
-import { View, Platform } from "react-native";
-import { router, useLocalSearchParams, Stack } from "expo-router";
+import { useCallback, useState } from "react";
+import { Platform, View } from "react-native";
+import { router, Stack, useLocalSearchParams } from "expo-router";
 import {
+  Check,
   ChevronDown,
   ChevronUp,
   Copy,
@@ -10,35 +11,43 @@ import {
   Share2,
 } from "@/components/trailsafe/icons";
 import { DateTimeField } from "@/components/trailsafe/date-time-field";
-import * as SMS from "expo-sms";
-import { useStore } from "@/state/store";
-import { smsOutcomeMessage } from "@/lib/emergency";
+import { PlanDetails } from "@/components/trailsafe/plan-details";
+import { useNow } from "@/hooks/use-now";
+import { useTripActions } from "@/hooks/use-trip-actions";
+import { useUnsavedChanges } from "@/hooks/use-unsaved-changes";
 import { useApp } from "@/state/app";
+import { useStore } from "@/state/store";
 import {
-  TripPlan,
   addDays,
   buildPlanText,
-  buildSafeReturnDraft,
+  contactName,
   dateTimeInZone,
+  duplicateTrip,
+  formatClock,
+  formatWhen,
+  isUpdatedPlan,
   isValidTimeZone,
-  roundedDateTimeInZone,
-  localDate,
+  markShared,
   newPlan,
+  planName,
+  rememberDetails,
   saveTrip,
-  suggestOverdue,
+  tripPhase,
+  validateForSharing,
   validatePlan,
+  withReturn,
+  withReturnDay,
+  type PlanStatus,
+  type TripPlan,
 } from "@/lib/plans";
-import { US_TIME_ZONES } from "@/content/regions";
-import { useUnsavedChanges } from "@/hooks/use-unsaved-changes";
 import { exportPlan } from "@/lib/export-plan";
 import {
   Button,
   Callout,
   Card,
-  Checkbox,
   Chip,
   Field,
-  Kicker,
+  Heading,
   Note,
   Screen,
   T,
@@ -48,6 +57,7 @@ import {
 export default function PlanScreen() {
   const { id, edit } = useLocalSearchParams<{ id: string; edit?: string }>();
   const { data, ready, error } = useStore();
+  const [editing, setEditing] = useState(edit === "1");
   if (!ready)
     return (
       <Screen title="Trip Plan" back>
@@ -60,8 +70,9 @@ export default function PlanScreen() {
         <Callout critical>{error}</Callout>
       </Screen>
     );
-  const existing = id === "new" ? null : data.plans.find((p) => p.id === id);
-  if (id !== "new" && !existing)
+  if (id === "new") return <NewPlan />;
+  const plan = data.plans.find((p) => p.id === id);
+  if (!plan)
     return (
       <Screen title="Plan not found" back>
         <Button
@@ -70,100 +81,84 @@ export default function PlanScreen() {
         />
       </Screen>
     );
-  if (id === "new") return <NewPlanEditor />;
+  return editing ? (
+    <PlanEditor
+      key={id}
+      initial={plan}
+      isNew={false}
+      onDone={() => setEditing(false)}
+    />
+  ) : (
+    <PlanView plan={plan} onEdit={() => setEditing(true)} />
+  );
+}
+
+function NewPlan() {
+  const { data } = useStore();
+  const [initial] = useState(() => newPlan(data.profile));
   return (
     <PlanEditor
-      key={`${id}-${edit || ""}`}
-      initial={existing!}
-      isNew={id === "new"}
-      editInitially={id === "new" || edit === "1"}
+      initial={initial}
+      isNew
+      onDone={(id) =>
+        router.replace({ pathname: "/plans/[id]", params: { id } })
+      }
     />
   );
 }
-function NewPlanEditor() {
-  const { data } = useStore();
-  const [initial] = useState(() => newPlan(data.profile));
-  return <PlanEditor initial={initial} isNew editInitially />;
-}
+
+/** Three questions and one button. Everything else is optional and stays closed. */
 function PlanEditor({
   initial,
   isNew,
-  editInitially,
+  onDone,
 }: {
   initial: TripPlan;
   isNew: boolean;
-  editInitially: boolean;
+  onDone: (id: string) => void;
 }) {
-  const { C, s } = useThemeStyles();
-  const { data, changeTrip, reminderStatus } = useStore();
-  const { run, copy, share, notify, setDialog } = useApp();
+  const { s } = useThemeStyles();
+  const { data, changeTrip, update, allowReminders } = useStore();
+  const { run, notify } = useApp();
+  const { textPlan } = useTripActions();
   const [plan, setPlan] = useState(initial),
-    [editing, setEditing] = useState(editInitially),
-    [additional, setAdditional] = useState(false),
+    [startChosen, setStartChosen] = useState(false),
+    [more, setMore] = useState(false),
     [errors, setErrors] = useState<string[]>([]),
     [busy, setBusy] = useState(false);
-  const savedPlan = data.plans.find((p) => p.id === plan.id) ?? initial;
-  const dirty = editing && JSON.stringify(plan) !== JSON.stringify(savedPlan);
-  const discard = useCallback(() => setPlan(savedPlan), [savedPlan]);
+  const saved = data.plans.find((p) => p.id === plan.id) ?? initial;
+  const dirty = JSON.stringify(plan) !== JSON.stringify(saved);
   const allowNavigation = useUnsavedChanges(
     dirty,
-    discard,
+    useCallback(() => setPlan(saved), [saved]),
     "Save your plan before leaving to keep these changes.",
   );
-  const today = dateTimeInZone(plan.timeZone)?.date;
-  const changeStart = (date: string, time?: string) => {
-    setPlan((p) => {
-      const returnDate =
-        !p.returnDate || p.returnDate < date ? date : p.returnDate;
-      return {
-        ...p,
-        date,
-        startTime: time ?? p.startTime,
-        returnDate,
-        overdueDate:
-          !p.overdueDate || p.overdueDate < returnDate
-            ? returnDate
-            : p.overdueDate,
-      };
-    });
+  const change = (next: (p: TripPlan) => TripPlan) => {
+    setPlan(next);
     setErrors([]);
   };
-  const applyDateShortcut = (days: number, now = false) => {
-    const stamp = now
-      ? roundedDateTimeInZone(plan.timeZone)
-      : dateTimeInZone(plan.timeZone);
-    if (!stamp) {
-      setErrors(["Enter a valid IANA time zone before using date shortcuts."]);
-      return;
-    }
-    changeStart(addDays(stamp.date, days), now ? stamp.time : undefined);
-  };
-  const sendSafeReturn = async () => {
-    const text = buildSafeReturnDraft(plan);
-    const targetPhone = plan.trustedContactPhone
-      ? [plan.trustedContactPhone]
-      : [];
-    if (await SMS.isAvailableAsync()) {
-      const res = await SMS.sendSMSAsync(targetPhone, text);
-      notify(smsOutcomeMessage(res.result));
-    } else {
-      await share(text, "Safe return check-in");
-      notify(
-        "Safe-return draft opened in share sheet. Verify sending; TrailSafe cannot verify delivery.",
-      );
-    }
-  };
-  const change = <K extends keyof TripPlan>(key: K, value: TripPlan[K]) => {
-    setPlan((p) => ({ ...p, [key]: value }));
-    setErrors([]);
-  };
-  const save = async (status = plan.status): Promise<TripPlan | null> => {
-    const saved = await changeTrip((plans) => saveTrip(plan, plans, status));
-    setPlan(saved);
+  const current = dateTimeInZone(plan.timeZone);
+  const today = current?.date ?? plan.date;
+  // Leaving now is only obvious for a trip that's back today. Otherwise show it.
+  const askStart = plan.returnDate !== today || plan.date !== today;
+  const setReturnDay = (returnDate: string) =>
+    change((p) =>
+      startChosen
+        ? withReturn(p, { returnDate })
+        : withReturnDay(p, returnDate, isNew),
+    );
+  const finished = plan.status === "completed";
+
+  const save = async (status: PlanStatus) => {
+    const result = await changeTrip((plans) => saveTrip(plan, plans, status));
+    await update((d) => ({ ...d, profile: rememberDetails(d.profile, plan) }));
+    setPlan(result);
     allowNavigation();
-    return saved;
+    return result;
   };
-  const action = (fn: () => Promise<unknown>) =>
+  const act = (issues: string[], fn: () => Promise<void>) => {
+    setErrors(issues);
+    if (issues.length) return;
     void run(async () => {
       setBusy(true);
       try {
@@ -172,749 +167,357 @@ function PlanEditor({
         setBusy(false);
       }
     });
-  const field = (
-    key: keyof TripPlan,
-    label: string,
-    placeholder?: string,
-    multiline = false,
-    hint?: string,
-  ) => (
-    <Field
-      key={key}
-      label={label}
-      placeholder={placeholder}
-      value={String(plan[key])}
-      multiline={multiline}
-      hint={hint}
-      onChangeText={(text) => change(key, text as never)}
-      keyboardType={
-        key === "partySize"
-          ? "number-pad"
-          : key.includes("Phone")
-            ? "phone-pad"
-            : "default"
-      }
-      autoCapitalize={/Date|Time|date/.test(key) ? "none" : "sentences"}
-    />
-  );
-  const dateTime = (
-    dateKey: "date" | "returnDate" | "overdueDate",
-    timeKey: "startTime" | "returnTime" | "overdueTime",
-    dateLabel: string,
-    timeLabel: string,
-  ) => (
-    <View style={Platform.OS === "web" ? s.flexRow : { gap: 0 }}>
-      <View style={{ flex: 1.15 }}>
-        <DateTimeField
-          label={dateLabel}
-          value={plan[dateKey]}
-          mode="date"
-          timeZone={plan.timeZone}
-          onChange={(value) => change(dateKey, value)}
-        />
-      </View>
-      <View style={{ flex: 1 }}>
-        <DateTimeField
-          label={timeLabel}
-          value={plan[timeKey]}
-          mode="time"
-          timeZone={plan.timeZone}
-          referenceDate={plan[dateKey] || plan.date}
-          onChange={(value) => change(timeKey, value)}
-        />
-      </View>
-    </View>
-  );
+  };
+  const zoneIssue = isValidTimeZone(plan.timeZone)
+    ? []
+    : ["Choose a valid time zone (for example, America/Los_Angeles)."];
+  const saveOnly = () =>
+    act(plan.status === "draft" ? zoneIssue : validatePlan(plan), async () => {
+      const result = await save(plan.status);
+      notify("Saved on this phone.");
+      onDone(result.id);
+      if (result.status === "current") allowReminders();
+    });
+
   return (
-    <Screen
-      key={editing ? "editor" : "preview"}
-      title={
-        isNew
-          ? "New Trip Plan"
-          : editing
-            ? "Edit Trip Plan"
-            : plan.title || "Trip Plan"
-      }
-      subtitle={
-        editing
-          ? "Leave useful information with someone at home"
-          : "Your plan, ready to share"
-      }
-      back
-    >
-      {reminderStatus === "denied" ||
-      reminderStatus === "failed" ||
-      reminderStatus === "unavailable" ? (
-        <Callout title="Local reminders">
-          {reminderStatus === "denied"
-            ? "Notifications are not permitted. Enable them in device settings if you want local reminders."
-            : reminderStatus === "unavailable"
-              ? "Local reminders are unavailable in this browser."
-              : "Could not reconcile local reminders. Check notification settings and reopen the app to retry."}{" "}
-          Your saved plan is unaffected. No one is notified automatically.
-        </Callout>
-      ) : null}
+    <Screen title={isNew ? "New Trip Plan" : "Edit Trip Plan"} back>
       <Stack.Screen options={{ gestureEnabled: !dirty }} />
-      {!editing ? (
-        <>
-          <Callout title="Share before you leave coverage">
-            A plan stored only on your phone cannot help the person waiting for
-            you at home. Share changes directly; existing copies do not update
-            automatically.
-          </Callout>
-          {plan.revision > 1 && (
-            <Note>
-              This is an updated plan. Send the new copy to your trusted
-              contact.
-            </Note>
-          )}
-          <Note>
-            Saved on this device · {plan.status} · Revision {plan.revision}
-          </Note>
-          <Card>
-            <T
-              selectable
-              testID="plan-preview"
-              style={{ fontSize: 13, lineHeight: 22 }}
-            >
-              {buildPlanText(plan)}
-            </T>
-          </Card>
-          <Button
-            label={busy ? "Working…" : "Share Trip Plan Now"}
-            icon={Share2}
-            disabled={busy}
-            onPress={() => action(() => share(buildPlanText(plan), plan.title))}
+      <Heading>Where are you going?</Heading>
+      <Field
+        label="Trail or place"
+        placeholder="Rattlesnake Ledge"
+        value={plan.title}
+        onChangeText={(title) => change((p) => ({ ...p, title }))}
+      />
+
+      <Heading>When will you be back?</Heading>
+      <View style={[s.flexRow, { marginTop: 4 }]}>
+        <View style={{ flex: 1 }}>
+          <DateTimeField
+            label="Day"
+            value={plan.returnDate}
+            mode="date"
+            timeZone={plan.timeZone}
+            onChange={setReturnDay}
           />
-          <View style={[s.flexRow, { marginVertical: 10 }]}>
-            <View style={{ flex: 1 }}>
-              <Button
-                label="Copy Text"
-                icon={Copy}
-                small
-                variant="outline"
-                disabled={busy}
-                onPress={() => action(() => copy(buildPlanText(plan)))}
-              />
-            </View>
-          </View>
-          <Button
-            label="Print / Save as PDF"
-            icon={FileDown}
-            variant="ghost"
-            disabled={busy}
-            onPress={() => action(() => exportPlan(plan))}
-          />
-          <View style={{ marginTop: 10 }}>
-            <Button
-              label="Edit Details"
-              variant="outline"
-              disabled={busy}
-              onPress={() => setEditing(true)}
-            />
-          </View>
-          {plan.status === "current" && (
-            <>
-              <View style={{ marginTop: 10 }}>
-                <Button
-                  label="Open Safe-Return Text"
-                  icon={MessageSquare}
-                  variant="orange"
-                  disabled={busy}
-                  onPress={() => action(() => sendSafeReturn())}
-                />
-              </View>
-              <View style={{ marginTop: 10 }}>
-                <Button
-                  label="Complete Trip Plan"
-                  variant="outline"
-                  disabled={busy}
-                  onPress={() =>
-                    action(async () => {
-                      const saved = await save("completed");
-                      if (!saved) return;
-                      notify("Plan marked complete locally.");
-                      setDialog({
-                        title: "Trip completed locally",
-                        message:
-                          "This marks your trip complete on your phone, but it does not contact anyone. Open a safe-return text to let your trusted contact know you returned safely.",
-                        confirmLabel: "Open Safe-Return Text",
-                        onConfirm: sendSafeReturn,
-                      });
-                    })
-                  }
-                />
-              </View>
-            </>
-          )}
-          {plan.status === "completed" && (
-            <View style={{ marginTop: 10 }}>
-              <Button
-                label="Open Safe-Return Text"
-                icon={MessageSquare}
-                variant="primary"
-                disabled={busy}
-                onPress={() => action(() => sendSafeReturn())}
-              />
-            </View>
-          )}
-          {plan.status !== "current" && plan.status !== "completed" && (
-            <View style={{ marginTop: 10 }}>
-              <Button
-                label="Mark as Current"
-                disabled={busy}
-                onPress={() => {
-                  const issues = validatePlan({ ...plan, status: "current" });
-                  if (issues.length) {
-                    setErrors(issues);
-                    setEditing(true);
-                    return;
-                  }
-                  const existingCurrent = data.plans.find(
-                    (p) => p.status === "current" && p.id !== plan.id,
-                  );
-                  const performSave = () => {
-                    action(async () => {
-                      const saved = await save("current");
-                      if (saved) {
-                        notify(
-                          "Current plan saved. Share it with your contact.",
-                        );
-                      }
-                    });
-                  };
-                  if (existingCurrent) {
-                    setDialog({
-                      title: "Replace current trip?",
-                      message: `${existingCurrent.title || "Another trip"} is currently marked Current. Starting ${plan.title || "this trip"} will make it a Draft again. No one will be notified automatically.`,
-                      confirmLabel: `Make ${plan.title || "Current"}`,
-                      onConfirm: () => {
-                        setDialog(null);
-                        performSave();
-                      },
-                    });
-                  } else {
-                    performSave();
-                  }
-                }}
-              />
-            </View>
-          )}
-          <View style={{ marginTop: 14 }}>
-            <Note>
-              Opening a share sheet does not confirm delivery. Verify that your
-              contact has the plan.
-            </Note>
-          </View>
-        </>
-      ) : (
-        <>
-          <Note>
-            Changes are saved when you tap Save. Use Save Draft to keep an
-            unfinished plan.
-          </Note>
-          <Kicker>Trip</Kicker>
-          {field("title", "Trip title / destination", "Granite Mountain")}
-          <View style={s.flexRow}>
-            <View style={{ flex: 1.4 }}>
-              {field("travelerName", "Your name", "Name")}
-            </View>
-            <View style={{ flex: 1 }}>
-              {field("partySize", "Party size", "2")}
-            </View>
-          </View>
-          {field(
-            "travelerPhone",
-            "Phone / contact method",
-            "Include country or area code",
-          )}
-          <View style={{ marginTop: 24, marginBottom: 8 }}>
-            <Kicker>Trusted Contact</Kicker>
-            <Note>
-              This is the person receiving your trip plan and expecting you to
-              check in.
-            </Note>
-          </View>
-          {field("trustedContactName", "Contact name", "Name")}
-          {field(
-            "trustedContactPhone",
-            "Contact phone",
-            "Include country or area code",
-          )}
-          {field(
-            "trailhead",
-            "Starting location / trailhead",
-            "Granite Mountain Trailhead, King County",
-          )}
-          {field(
-            "route",
-            "Planned route",
-            "Granite Mountain Trail to summit and return by the same route",
-            true,
-          )}
-          {field(
-            "backup",
-            "Backup / turnaround plan",
-            "Turn around by 13:00 if not at summit",
-          )}
-          <Kicker>Timing</Kicker>
-          {field(
-            "timeZone",
-            "Trip time zone",
-            "America/Los_Angeles",
-            false,
-            "Select a US time zone below or enter any IANA zone (e.g. America/Los_Angeles)",
-          )}
-          <View style={[s.wrap, { marginTop: -6, marginBottom: 10 }]}>
-            {US_TIME_ZONES.map((tz) => (
-              <Chip
-                key={tz.id}
-                label={tz.label}
-                selected={plan.timeZone.trim() === tz.id}
-                onPress={() => change("timeZone", tz.id)}
-              />
-            ))}
-          </View>
-          <Note>
-            All times are in {plan.timeZone}. Dates are explicit so overnight
-            trips and overdue times stay unambiguous.
-          </Note>
-          <View style={{ marginTop: 14 }}>
-            {dateTime("date", "startTime", "Start date", "Start time")}
-            <View style={[s.wrap, { marginTop: -6, marginBottom: 16 }]}>
-              <Chip
-                label="Today"
-                selected={plan.date === today}
-                onPress={() => applyDateShortcut(0)}
-              />
-              <Chip
-                label="Tomorrow"
-                selected={!!today && plan.date === addDays(today, 1)}
-                onPress={() => applyDateShortcut(1)}
-              />
-              <Chip
-                label="Now"
-                selected={false}
-                onPress={() => applyDateShortcut(0, true)}
-              />
-              <Chip
-                label="07:00"
-                selected={plan.startTime === "07:00"}
-                onPress={() => change("startTime", "07:00")}
-              />
-              <Chip
-                label="08:00"
-                selected={plan.startTime === "08:00"}
-                onPress={() => change("startTime", "08:00")}
-              />
-              <Chip
-                label="09:00"
-                selected={plan.startTime === "09:00"}
-                onPress={() => change("startTime", "09:00")}
-              />
-            </View>
-            {dateTime(
-              "returnDate",
-              "returnTime",
-              "Return date",
-              "Expected return",
-            )}
-            <View style={[s.wrap, { marginTop: -6, marginBottom: 16 }]}>
-              <Chip
-                label="Same day"
-                selected={plan.returnDate === (plan.date || localDate())}
-                onPress={() => {
-                  const d = plan.date || localDate();
-                  change("returnDate", d);
-                  if (plan.returnTime && !plan.overdueTime) {
-                    const sug = suggestOverdue(
-                      d,
-                      plan.returnTime,
-                      2,
-                      plan.timeZone,
-                    );
-                    if (sug) setPlan((p) => ({ ...p, returnDate: d, ...sug }));
-                  }
-                }}
-              />
-              <Chip
-                label="Tomorrow"
-                selected={
-                  plan.returnDate === addDays(plan.date || localDate(), 1)
-                }
-                onPress={() => {
-                  const d = addDays(plan.date || localDate(), 1);
-                  change("returnDate", d);
-                  if (plan.returnTime && !plan.overdueTime) {
-                    const sug = suggestOverdue(
-                      d,
-                      plan.returnTime,
-                      2,
-                      plan.timeZone,
-                    );
-                    if (sug) setPlan((p) => ({ ...p, returnDate: d, ...sug }));
-                  }
-                }}
-              />
-              <Chip
-                label="+2 days"
-                selected={
-                  plan.returnDate === addDays(plan.date || localDate(), 2)
-                }
-                onPress={() => {
-                  const d = addDays(plan.date || localDate(), 2);
-                  change("returnDate", d);
-                  if (plan.returnTime && !plan.overdueTime) {
-                    const sug = suggestOverdue(
-                      d,
-                      plan.returnTime,
-                      2,
-                      plan.timeZone,
-                    );
-                    if (sug) setPlan((p) => ({ ...p, returnDate: d, ...sug }));
-                  }
-                }}
-              />
-              <Chip
-                label="16:00 (4 PM)"
-                selected={plan.returnTime === "16:00"}
-                onPress={() => {
-                  const rDate = plan.returnDate || plan.date || localDate();
-                  const sug = suggestOverdue(rDate, "16:00", 2, plan.timeZone);
-                  setPlan((p) => ({
-                    ...p,
-                    returnDate: rDate,
-                    returnTime: "16:00",
-                    ...(!p.overdueTime && sug ? sug : {}),
-                  }));
-                }}
-              />
-              <Chip
-                label="17:00 (5 PM)"
-                selected={plan.returnTime === "17:00"}
-                onPress={() => {
-                  const rDate = plan.returnDate || plan.date || localDate();
-                  const sug = suggestOverdue(rDate, "17:00", 2, plan.timeZone);
-                  setPlan((p) => ({
-                    ...p,
-                    returnDate: rDate,
-                    returnTime: "17:00",
-                    ...(!p.overdueTime && sug ? sug : {}),
-                  }));
-                }}
-              />
-              <Chip
-                label="18:00 (6 PM)"
-                selected={plan.returnTime === "18:00"}
-                onPress={() => {
-                  const rDate = plan.returnDate || plan.date || localDate();
-                  const sug = suggestOverdue(rDate, "18:00", 2, plan.timeZone);
-                  setPlan((p) => ({
-                    ...p,
-                    returnDate: rDate,
-                    returnTime: "18:00",
-                    ...(!p.overdueTime && sug ? sug : {}),
-                  }));
-                }}
-              />
-              <Chip
-                label="19:00 (7 PM)"
-                selected={plan.returnTime === "19:00"}
-                onPress={() => {
-                  const rDate = plan.returnDate || plan.date || localDate();
-                  const sug = suggestOverdue(rDate, "19:00", 2, plan.timeZone);
-                  setPlan((p) => ({
-                    ...p,
-                    returnDate: rDate,
-                    returnTime: "19:00",
-                    ...(!p.overdueTime && sug ? sug : {}),
-                  }));
-                }}
-              />
-            </View>
-          </View>
-          <Callout title="Expected return vs. overdue time">
-            Expected return is when you think you’ll be back. “If you have not
-            heard from me by” is when your contact should treat this as
-            genuinely overdue and start the steps in your plan.
-          </Callout>
-          {dateTime(
-            "overdueDate",
-            "overdueTime",
-            "Overdue date",
-            "If no contact by",
-          )}
-          <View style={[s.wrap, { marginTop: -6, marginBottom: 12 }]}>
-            {[
-              { label: "+2 hours", hours: 2 },
-              { label: "+3 hours", hours: 3 },
-              { label: "+4 hours", hours: 4 },
-            ].map(({ label, hours }) => (
-              <Chip
-                key={label}
-                label={label}
-                selected={false}
-                onPress={() => {
-                  const rDate = plan.returnDate || plan.date;
-                  const rTime = plan.returnTime;
-                  if (!rDate || !rTime) {
-                    setErrors(["Set expected return date and time first."]);
-                    return;
-                  }
-                  const sug = suggestOverdue(
-                    rDate,
-                    rTime,
-                    hours,
-                    plan.timeZone,
-                  );
-                  if (sug) {
-                    setPlan((p) => ({ ...p, ...sug }));
-                    setErrors([]);
-                  }
-                }}
-              />
-            ))}
-            <Chip
-              label="Next morning (08:00)"
-              selected={false}
-              onPress={() => {
-                const rDate = plan.returnDate || plan.date;
-                if (!rDate) {
-                  setErrors(["Set expected return date first."]);
-                  return;
-                }
-                const nextDate = addDays(rDate, 1);
-                setPlan((p) => ({
-                  ...p,
-                  overdueDate: nextDate,
-                  overdueTime: "08:00",
-                }));
-                setErrors([]);
-              }}
-            />
-          </View>
-          <View style={{ marginVertical: 12 }}>
-            <Button
-              label="Suggest: expected return + 2 hours"
-              small
-              variant="ghost"
-              onPress={() => {
-                const suggested = suggestOverdue(
-                  plan.returnDate,
-                  plan.returnTime,
-                  2,
-                  plan.timeZone,
-                );
-                if (!suggested) {
-                  setErrors([
-                    "Set a valid expected return date and time first.",
-                  ]);
-                  return;
-                }
-                setPlan((p) => ({ ...p, ...suggested }));
-              }}
-            />
-          </View>
-          <Checkbox
-            label="Remind me on this device when check-in time passes"
-            description="Schedules a local notification on your phone at your expected return and overdue times. This does NOT notify emergency contacts or 911."
-            checked={plan.remind}
-            onPress={() => change("remind", !plan.remind)}
-          />
-          <Kicker>Vehicle (recommended)</Kicker>
-          {(() => {
-            const car1Desc = data.profile.vehicle.trim();
-            const car1Plate = data.profile.plate.trim();
-            const hasCar1 = Boolean(car1Desc || car1Plate);
-
-            const car2Desc = data.profile.vehicle2?.trim() ?? "";
-            const car2Plate = data.profile.plate2?.trim() ?? "";
-            const hasCar2 = Boolean(car2Desc || car2Plate);
-
-            const hasSavedCars = hasCar1 || hasCar2;
-            const isCar1Selected =
-              hasCar1 &&
-              plan.vehicle.trim() === car1Desc &&
-              plan.plate.trim() === car1Plate;
-            const isCar2Selected =
-              hasCar2 &&
-              plan.vehicle.trim() === car2Desc &&
-              plan.plate.trim() === car2Plate;
-
-            const formatLabel = (num: number, desc: string, plate: string) => {
-              const main = desc || plate;
-              const truncated =
-                main.length > 20 ? `${main.slice(0, 18)}…` : main;
-              return `Car ${num}: ${truncated}`;
-            };
-
-            if (!hasSavedCars) {
-              return (
-                <View style={{ marginBottom: 10 }}>
-                  <Note>
-                    Tip: Save up to two vehicles in My Profile to quickly select
-                    between them here.
-                  </Note>
-                </View>
-              );
+        </View>
+        <View style={{ flex: 1 }}>
+          <DateTimeField
+            label="Time"
+            value={plan.returnTime}
+            mode="time"
+            timeZone={plan.timeZone}
+            referenceDate={plan.returnDate}
+            onChange={(returnTime) =>
+              change((p) => withReturn(p, { returnTime }))
             }
-
-            return (
-              <View style={{ marginBottom: 14 }}>
-                <T style={{ fontSize: 13, color: C.muted, marginBottom: 8 }}>
-                  Select vehicle for this trip:
-                </T>
-                <View
-                  style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}
-                >
-                  {hasCar1 && (
-                    <Chip
-                      label={formatLabel(1, car1Desc, car1Plate)}
-                      selected={isCar1Selected}
-                      onPress={() => {
-                        setPlan((p) => ({
-                          ...p,
-                          vehicle: data.profile.vehicle,
-                          plate: data.profile.plate,
-                        }));
-                        setErrors([]);
-                      }}
-                    />
-                  )}
-                  {hasCar2 && (
-                    <Chip
-                      label={formatLabel(2, car2Desc, car2Plate)}
-                      selected={isCar2Selected}
-                      onPress={() => {
-                        setPlan((p) => ({
-                          ...p,
-                          vehicle: data.profile.vehicle2,
-                          plate: data.profile.plate2,
-                        }));
-                        setErrors([]);
-                      }}
-                    />
-                  )}
-                </View>
-              </View>
-            );
-          })()}
-          {field("vehicle", "Vehicle color, make, model", "Blue Rivian R1S")}
-          {field("plate", "License plate and state", "WA ABC123")}
-          <Kicker>Communications carried</Kicker>
-          <View style={[s.wrap, { marginBottom: 22 }]}>
-            {["Phone", "Satellite messenger", "PLB", "Radio", "Other"].map(
-              (c) => (
-                <Chip
-                  key={c}
-                  label={c}
-                  selected={plan.comms.includes(c)}
-                  onPress={() =>
-                    change(
-                      "comms",
-                      plan.comms.includes(c)
-                        ? plan.comms.filter((x) => x !== c)
-                        : [...plan.comms, c],
-                    )
-                  }
-                />
-              ),
-            )}
-          </View>
-          <Button
-            label="Additional SAR Details (optional)"
-            icon={additional ? ChevronUp : ChevronDown}
-            variant="ghost"
-            onPress={() => setAdditional(!additional)}
           />
-          {additional && (
-            <View style={{ marginTop: 16 }}>
-              {field(
-                "members",
-                "Party member names & ages",
-                "One person per line",
-                true,
-              )}
-              {field("allergies", "Allergies & medications", undefined, true)}
-              {field("medical", "Relevant medical conditions", undefined, true)}
-              {field("experience", "Experience level")}
-              {field("outerwear", "Outerwear colors")}
-              {field("shelter", "Tent / shelter color")}
-              {field("boots", "Boot / shoe description")}
-              {field("extraVehicles", "Additional vehicles")}
-              {field("notes", "Other notes", undefined, true)}
-            </View>
-          )}
-          <View style={{ marginTop: 20 }}>
-            {errors.length > 0 && (
-              <Callout critical title="Check these details">
-                {errors.join("\n")}
-              </Callout>
-            )}
-            <Button
-              label={
-                plan.status === "draft" ? "Save and preview" : "Save Changes"
-              }
-              disabled={busy}
-              onPress={() => {
-                const issues = validatePlan(plan);
-                setErrors(issues);
-                if (!issues.length)
-                  action(async () => {
-                    const saved = await save();
-                    if (!saved) return;
-                    setEditing(false);
-                    notify("Plan saved on this device.");
-                    if (isNew)
-                      router.replace({
-                        pathname: "/plans/[id]",
-                        params: { id: saved.id },
-                      });
-                  });
+        </View>
+      </View>
+      <View style={[s.wrap, { marginBottom: 12 }]}>
+        {[
+          { label: "Today", date: today },
+          { label: "Tomorrow", date: addDays(today, 1) },
+        ].map(({ label, date }) => (
+          <Chip
+            tight
+            key={label}
+            label={label}
+            selected={plan.returnDate === date}
+            onPress={() => setReturnDay(date)}
+          />
+        ))}
+        {["16:00", "18:00", "20:00"]
+          .filter(
+            (time) => plan.returnDate !== today || time > (current?.time ?? ""),
+          )
+          .map((time) => (
+            <Chip
+              tight
+              key={time}
+              label={formatClock(time).replace(":00", "")}
+              selected={plan.returnTime === time}
+              onPress={() => change((p) => withReturn(p, { returnTime: time }))}
+            />
+          ))}
+      </View>
+      {askStart && (
+        <View style={s.flexRow}>
+          <View style={{ flex: 1 }}>
+            <DateTimeField
+              label="Leaving day"
+              value={plan.date}
+              mode="date"
+              timeZone={plan.timeZone}
+              onChange={(date) => {
+                setStartChosen(true);
+                // Changing only the start is how a day hike becomes an overnight.
+                change((p) => ({ ...p, date }));
               }}
             />
-            <View style={{ marginTop: 10 }}>
-              {plan.status === "draft" ? (
-                <Button
-                  label={busy ? "Saving…" : "Save Draft"}
-                  variant="outline"
-                  disabled={busy}
-                  onPress={() => {
-                    if (!isValidTimeZone(plan.timeZone)) {
-                      setErrors([
-                        "Enter a valid IANA time zone (for example, America/Los_Angeles).",
-                      ]);
-                      return;
-                    }
-                    action(async () => {
-                      const saved = await save();
-                      if (saved) {
-                        setEditing(false);
-                        notify("Plan saved on this device");
-                        router.replace({
-                          pathname: "/plans/[id]",
-                          params: { id: saved.id },
-                        });
-                      }
-                    });
-                  }}
-                />
-              ) : (
-                <Button
-                  label="Cancel"
-                  variant="outline"
-                  disabled={busy}
-                  onPress={() => {
-                    setPlan(savedPlan);
-                    setErrors([]);
-                    setEditing(false);
-                  }}
-                />
-              )}
-            </View>
+          </View>
+          <View style={{ flex: 1 }}>
+            <DateTimeField
+              label="Leaving time"
+              value={plan.startTime}
+              mode="time"
+              timeZone={plan.timeZone}
+              referenceDate={plan.date}
+              onChange={(startTime) => change((p) => ({ ...p, startTime }))}
+            />
+          </View>
+        </View>
+      )}
+
+      <Heading>Who should we text?</Heading>
+      <Field
+        label="Name"
+        placeholder="Someone at home"
+        value={plan.trustedContactName}
+        autoCapitalize="words"
+        onChangeText={(trustedContactName) =>
+          change((p) => ({ ...p, trustedContactName }))
+        }
+      />
+      <Field
+        label="Phone"
+        placeholder="Or choose them in Messages"
+        value={plan.trustedContactPhone}
+        keyboardType="phone-pad"
+        onChangeText={(trustedContactPhone) =>
+          change((p) => ({ ...p, trustedContactPhone }))
+        }
+      />
+      {!!formatClock(plan.overdueTime) && !!plan.returnTime && (
+        <View style={{ marginBottom: 14 }}>
+          <T testID="check-in-summary">
+            {`If they haven’t heard from you by ${formatWhen(plan.overdueDate, plan.overdueTime)}, your text tells them how to get help.`}
+          </T>
+        </View>
+      )}
+
+      {errors.length > 0 && (
+        <Callout critical title="Almost there">
+          {errors.join("\n")}
+        </Callout>
+      )}
+      {!finished && (
+        <Button
+          label={
+            busy
+              ? "Opening…"
+              : `Text ${plan.sharedRevision ? "new plan" : "plan"} to ${contactName(plan)}`
+          }
+          icon={MessageSquare}
+          disabled={busy}
+          onPress={() =>
+            act(validateForSharing(plan), async () => {
+              const result = await save("current");
+              onDone(result.id);
+              await textPlan(result);
+            })
+          }
+        />
+      )}
+      <View style={{ marginTop: 10, gap: 10 }}>
+        <Button
+          label={
+            plan.status === "draft" ? "Save for later" : "Save without texting"
+          }
+          variant="outline"
+          disabled={busy}
+          onPress={saveOnly}
+        />
+        <Button
+          label={more ? "Hide extra detail" : "Add more detail (optional)"}
+          icon={more ? ChevronUp : ChevronDown}
+          variant="ghost"
+          onPress={() => setMore(!more)}
+        />
+      </View>
+      {more && (
+        <>
+          <PlanDetails
+            plan={plan}
+            profile={data.profile}
+            showStart={!askStart}
+            onChange={change}
+          />
+          <View style={{ marginTop: 20 }}>
+            <Button
+              label="Done adding detail"
+              variant="outline"
+              onPress={() => setMore(false)}
+            />
           </View>
         </>
       )}
+      <View style={{ marginTop: 14 }}>
+        <Note>
+          TrailSafe opens the text and you tap Send. It doesn’t track you or
+          alert anyone.
+        </Note>
+      </View>
+    </Screen>
+  );
+}
+
+function PlanView({ plan, onEdit }: { plan: TripPlan; onEdit: () => void }) {
+  const { s } = useThemeStyles();
+  const { changeTrip, reminderStatus } = useStore();
+  const { run, copy, share } = useApp();
+  const { textPlan, textBackSafe, backSafe } = useTripActions();
+  const now = useNow();
+  const [busy, setBusy] = useState(false);
+  const phase = tripPhase(plan, now);
+  const live = plan.status === "current";
+  const finished = plan.status === "completed";
+  const unsent = plan.sharedRevision === undefined || isUpdatedPlan(plan);
+  const text = buildPlanText(plan);
+  const name = contactName(plan);
+  const act = (fn: () => Promise<unknown>) =>
+    void run(async () => {
+      setBusy(true);
+      try {
+        await fn();
+      } finally {
+        setBusy(false);
+      }
+    });
+  const shareAnother = (fn: () => Promise<unknown>) =>
+    act(async () => {
+      await fn();
+      if (live) await changeTrip((plans) => markShared(plan.id, plans));
+    });
+  const sendPlan = () => {
+    if (live) return act(() => textPlan(plan));
+    if (validateForSharing(plan).length) return onEdit();
+    act(async () =>
+      textPlan(await changeTrip((plans) => saveTrip(plan, plans, "current"))),
+    );
+  };
+  return (
+    <Screen title={planName(plan)} back>
+      {phase === "overdue" ? (
+        <Callout critical title="Your check-in time has passed">
+          {`If you’re safe, tell ${name} now. They may be about to call 911.`}
+        </Callout>
+      ) : live && unsent ? (
+        <Callout
+          title={isUpdatedPlan(plan) ? "You changed this plan" : "Not sent yet"}
+        >
+          {isUpdatedPlan(plan)
+            ? `${name} still has the old one. Text them the new plan.`
+            : `${name} doesn’t have this plan yet.`}
+        </Callout>
+      ) : null}
+      {live && plan.remind && reminderStatus === "denied" && (
+        <Callout title="Reminders are off">
+          Turn on notifications for TrailSafe in Settings if you want a reminder
+          to check in. Your plan is saved either way.
+        </Callout>
+      )}
+      {live && plan.remind && reminderStatus === "failed" && (
+        <Callout title="Couldn’t set your reminder">
+          Your plan is saved. Set an alarm yourself, or reopen TrailSafe to try
+          again.
+        </Callout>
+      )}
+      <View style={{ gap: 10, marginBottom: 14 }}>
+        {(phase === "active" || phase === "overdue") && (
+          <Button
+            label="I’m back safe"
+            icon={Check}
+            disabled={busy}
+            onPress={() => act(() => backSafe(plan))}
+          />
+        )}
+        {finished ? (
+          <Button
+            label={`Text ${name} that I’m back safe`}
+            icon={MessageSquare}
+            disabled={busy}
+            onPress={() => act(() => textBackSafe(plan))}
+          />
+        ) : (
+          <Button
+            label={
+              unsent ? `Text plan to ${name}` : `Text plan to ${name} again`
+            }
+            icon={MessageSquare}
+            variant={unsent && phase !== "overdue" ? "primary" : "outline"}
+            disabled={busy}
+            onPress={sendPlan}
+          />
+        )}
+        {finished ? (
+          <Button
+            label="Use this plan again"
+            variant="outline"
+            disabled={busy}
+            onPress={() =>
+              act(async () => {
+                const copied = await changeTrip((plans) =>
+                  duplicateTrip(plan.id, plans),
+                );
+                router.push({
+                  pathname: "/plans/[id]",
+                  params: { id: copied.id, edit: "1" },
+                });
+              })
+            }
+          />
+        ) : (
+          <Button
+            label="Change plan"
+            variant="outline"
+            disabled={busy}
+            onPress={onEdit}
+          />
+        )}
+      </View>
+      <Card>
+        <T
+          selectable
+          testID="plan-preview"
+          style={{ fontSize: 15, lineHeight: 23 }}
+        >
+          {text}
+        </T>
+      </Card>
+      <Note>Or send it another way:</Note>
+      <View style={[s.flexRow, { marginTop: 8 }]}>
+        {(
+          [
+            {
+              label: "Copy",
+              icon: Copy,
+              go: () => shareAnother(() => copy(text)),
+            },
+            {
+              label: "Share",
+              icon: Share2,
+              go: () => shareAnother(() => share(text, planName(plan))),
+            },
+            {
+              label: Platform.OS === "web" ? "Print" : "PDF",
+              icon: FileDown,
+              go: () => shareAnother(() => exportPlan(plan)),
+            },
+          ] as const
+        ).map(({ label, icon, go }) => (
+          <View key={label} style={{ flex: 1 }}>
+            <Button
+              label={label}
+              icon={icon}
+              small
+              variant="ghost"
+              disabled={busy}
+              onPress={go}
+            />
+          </View>
+        ))}
+      </View>
     </Screen>
   );
 }

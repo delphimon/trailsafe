@@ -1,8 +1,10 @@
 import { useState } from "react";
 import { Platform, View } from "react-native";
 import DateTimePicker from "@react-native-community/datetimepicker";
-import { Button, Note, T } from "./ui";
+import { Button, T, fonts } from "./ui";
 import {
+  formatClock,
+  formatDay,
   isValidTimeZone,
   localDate,
   parseDateTimeInTimeZone,
@@ -28,7 +30,7 @@ export function DateTimeField({
       : referenceDate && validDate(referenceDate)
         ? referenceDate
         : localDate(new Date(), zone);
-  const targetTime = mode === "time" ? value || "08:00" : "12:00";
+  const targetTime = mode === "time" ? value || "16:00" : "12:00";
   const reference =
     parseDateTimeInTimeZone(targetDate, targetTime, zone) ??
     parseDateTimeInTimeZone(targetDate, "12:00", zone) ??
@@ -54,9 +56,13 @@ export function DateTimeField({
   };
   return (
     <View style={{ marginBottom: 16, gap: 6 }}>
-      <T>{label}</T>
+      <T style={{ fontFamily: fonts.bold, fontSize: 13 }}>{label}</T>
       <Button
-        label={value || (mode === "date" ? "Choose date" : "Choose time")}
+        label={
+          mode === "date"
+            ? formatDay(value) || "Choose date"
+            : formatClock(value) || "Choose time"
+        }
         variant="outline"
         onPress={() => {
           setPendingDate(null);
@@ -68,7 +74,6 @@ export function DateTimeField({
           value={pendingDate ?? reference}
           mode={mode}
           timeZoneName={zone}
-          is24Hour
           display={Platform.OS === "ios" ? "spinner" : "default"}
           onValueChange={(_, date) => {
             if (date) {
@@ -89,7 +94,6 @@ export function DateTimeField({
           }}
         />
       )}
-      <Note>{zone}</Note>
     </View>
   );
 }

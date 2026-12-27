@@ -1,4 +1,15 @@
-# Validation — October 14, 2026
+# Validation
+
+## Simpler core flows — December 26, 2026
+
+- 124 unit tests, TypeScript and the all-platform export pass. ESLint reports no errors.
+- 31 browser tests pass in Chrome with mocked location and intercepted calls, texts and shares. They cover the three-question plan, the updated-plan label, "I'm back safe", the first-fix wait before Text 911, Help over unsaved edits, location consent in Tools, the headlamp answer after dark, checklist explanations and a 320-pixel layout.
+- All 8 native smoke tests passed on an iPhone 18 Pro Max / iOS 27.2 simulator with simulated GPS and fictional trips. Two first failed because of the test script (dropped keystrokes and a picker spin that stopped short), and passed after the script was corrected. The app build was the same.
+- No call or text control was tapped, and no message was sent.
+
+Not covered: a real phone's GPS, Messages, reminder delivery, Siri, VoiceOver and airplane-mode launch.
+
+## October 14, 2026
 
 ## Navigation update: 0.5.2 (native build 5)
 

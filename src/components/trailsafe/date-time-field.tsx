@@ -1,4 +1,5 @@
-import { Field } from "./ui";
+import { View } from "react-native";
+import { T, fonts, useThemeStyles } from "./ui";
 export type DateTimeFieldProps = {
   label: string;
   value: string;
@@ -7,21 +8,37 @@ export type DateTimeFieldProps = {
   referenceDate?: string;
   onChange: (value: string) => void;
 };
-/** Browser fallback: explicit calendar date / 24-hour time. */
+/** The browser's own date or time picker, which shows and accepts the person's usual format. */
 export function DateTimeField({
   label,
   value,
   mode,
   onChange,
 }: DateTimeFieldProps) {
+  const { C } = useThemeStyles();
   return (
-    <Field
-      label={label}
-      value={value}
-      onChangeText={onChange}
-      autoCapitalize="none"
-      placeholder={mode === "date" ? "YYYY-MM-DD" : "HH:MM"}
-      hint={mode === "date" ? "YYYY-MM-DD" : "24-hour time"}
-    />
+    <View style={{ gap: 6, marginBottom: 15 }}>
+      <T style={{ fontFamily: fonts.bold, fontSize: 13, color: C.fieldLabel }}>
+        {label}
+      </T>
+      <input
+        type={mode}
+        aria-label={label}
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+        style={{
+          fontFamily: fonts.body,
+          fontSize: 16,
+          color: C.ink,
+          backgroundColor: C.cardBg,
+          border: `1.5px solid ${C.line}`,
+          borderRadius: 6,
+          padding: "0 12px",
+          height: 48,
+          width: "100%",
+          boxSizing: "border-box",
+        }}
+      />
+    </View>
   );
 }
